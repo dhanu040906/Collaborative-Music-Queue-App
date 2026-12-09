@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-
-function msToMinSec(ms) {
-  const s = Math.floor((ms || 0) / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
+import { formatDuration } from '../utils/formatDuration';
 
 export default function QueueItem({ item, onVote, onRemove, isOwner, rank }) {
   const { user } = useAuth();
@@ -13,8 +9,7 @@ export default function QueueItem({ item, onVote, onRemove, isOwner, rank }) {
   const handleVote = async (value) => {
     if (voting) return;
     setVoting(true);
-    await onVote(item.id, value);
-    setVoting(false);
+    try { await onVote(item.id, value); } finally { setVoting(false); }
   };
 
   const canRemove = isOwner || item.addedBy?.id === user?.id;
@@ -28,7 +23,6 @@ export default function QueueItem({ item, onVote, onRemove, isOwner, rank }) {
       style={{
         display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px',
         marginBottom: 8, position: 'relative', overflow: 'hidden',
-        animation: 'fadeInUp 0.3s ease both',
       }}
     >
       {/* Rank */}
@@ -58,7 +52,7 @@ export default function QueueItem({ item, onVote, onRemove, isOwner, rank }) {
           <div style={{ flex: 1, height: 3, background: 'var(--border)', borderRadius: 9, overflow: 'hidden' }}>
             <div style={{ height: '100%', width: `${voteBarWidth}%`, background: voteBarColor, borderRadius: 9, transition: 'width 0.4s ease' }} />
           </div>
-          <span style={{ fontSize: '0.7rem', color: 'var(--text-faint)', flexShrink: 0 }}>{msToMinSec(item.durationMs)}</span>
+          <span style={{ fontSize: '0.7rem', color: 'var(--text-faint)', flexShrink: 0 }}>{formatDuration(item.durationMs)}</span>
         </div>
         <div style={{ fontSize: '0.7rem', color: 'var(--text-faint)', marginTop: 2 }}>
           Added by {item.addedBy?.displayName || 'Someone'}

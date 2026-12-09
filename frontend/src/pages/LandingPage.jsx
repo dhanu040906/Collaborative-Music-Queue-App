@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
-import api from '../api/client';
 import { createRoom, getRoomByCode } from '../api/rooms';
+import { guestLogin, login as emailLogin, register, loginWithSpotify } from '../api/auth';
+import { getIntegrationStatus } from '../api/spotify';
+import { errorMessage } from '../utils/formatDuration';
+import { takeReturnTo } from '../utils/returnTo';
 
 const VIBES = [
   { value: 'chill',     label: '🌊 Chill',      desc: 'Laid-back vibes' },
@@ -22,20 +25,50 @@ export default function LandingPage() {
   const [roomName,  setRoomName]    = useState('');
   const [vibe,      setVibe]        = useState('chill');
   const [joinCode,  setJoinCode]    = useState('');
+  const [roomPassword, setRoomPassword] = useState('');
   const [tab,       setTab]         = useState('join'); // 'join' | 'create'
+  const [authMode,  setAuthMode]    = useState('guest'); // 'guest' | 'login' | 'register'
+  const [email,     setEmail]       = useState('');
+  const [password,  setPassword]    = useState('');
+  const [spotifyEnabled, setSpotifyEnabled] = useState(false);
+
+  useEffect(() => { getIntegrationStatus().then(s => setSpotifyEnabled(s.spotify)).catch(() => {}); }, []);
+
+  const onSignedIn = ({ token, user: u }) => {
+    login(token, u);
+    toast.success(`Welcome, ${u.displayName}! 👋`);
+    // Came here from an invite link? Go back to that room.
+    const returnTo = takeReturnTo();
+    if (returnTo) navigate(returnTo);
+  };
 
   // Guest login mutation
   const guestMutation = useMutation({
-    mutationFn: (name) => api.post('/auth/guest', { displayName: name }).then(r => r.data),
-    onSuccess: ({ token, user: u }) => { login(token, u); toast.success(`Welcome, ${u.displayName}! 👋`); },
-    onError: () => toast.error('Could not sign in. Try again.'),
+    mutationFn: (name) => guestLogin(name),
+    onSuccess: onSignedIn,
+    onError: (err) => toast.error(errorMessage(err, 'Could not sign in. Try again.')),
+  });
+
+  // Email login / register
+  const emailMutation = useMutation({
+    mutationFn: () => authMode === 'register'
+      ? register({ email, password, displayName: guestName.trim() || email.split('@')[0] })
+      : emailLogin({ email, password }),
+    onSuccess: onSignedIn,
+    onError: (err) => {
+      const details = err.response?.data?.details;
+      toast.error(details ? Object.values(details).flat()[0] : errorMessage(err, 'Could not sign in'));
+    },
   });
 
   // Create room mutation
   const createMutation = useMutation({
-    mutationFn: () => createRoom({ name: roomName.trim() || 'My Collab Room', vibe }),
+    mutationFn: () => createRoom({ name: roomName.trim() || 'My Collab Room', vibe, password: roomPassword || undefined }),
     onSuccess: (room) => { toast.success(`Room "${room.name}" created!`); navigate(`/room/${room.joinCode}`); },
-    onError: (err) => toast.error(err.response?.data?.error || 'Failed to create room'),
+    onError: (err) => {
+      const details = err.response?.data?.details;
+      toast.error(details ? Object.values(details).flat()[0] : errorMessage(err, 'Failed to create room'));
+    },
   });
 
   // Join room mutation
@@ -73,26 +106,64 @@ export default function LandingPage() {
         {/* Auth / Welcome */}
         {!isLoggedIn ? (
           <div className="glass" style={{ padding: 28, marginBottom: 24 }}>
-            <h2 style={{ margin: '0 0 16px', fontSize: '1rem', fontWeight: 600, color: 'var(--text-muted)' }}>👤 Who are you?</h2>
-            <input
-              id="guest-name"
-              className="input"
-              placeholder="Your display name (optional)"
-              value={guestName}
-              onChange={e => setGuestName(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleGuest()}
-              style={{ marginBottom: 12 }}
-            />
-            <button
-              id="btn-guest-login"
-              className="btn-primary"
-              style={{ width: '100%' }}
-              onClick={handleGuest}
-              disabled={guestMutation.isPending}
-            >
-              {guestMutation.isPending ? <span className="spin">⟳</span> : '✨'}&nbsp;
-              {guestMutation.isPending ? 'Signing in…' : 'Continue as Guest'}
-            </button>
+            <h2 style={{ margin: '0 0 14px', fontSize: '1rem', fontWeight: 600, color: 'var(--text-muted)' }}>👤 Who are you?</h2>
+            <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
+              {[['guest', 'Guest'], ['login', 'Log in'], ['register', 'Sign up']].map(([m, label]) => (
+                <button key={m} id={`auth-mode-${m}`} onClick={() => setAuthMode(m)} className="btn-ghost" style={{
+                  flex: 1, padding: '7px 10px', fontSize: '0.8rem',
+                  borderColor: authMode === m ? 'var(--accent)' : 'var(--border)',
+                  color: authMode === m ? 'var(--accent)' : 'var(--text-muted)',
+                }}>{label}</button>
+              ))}
+            </div>
+
+            {authMode === 'guest' ? (
+              <>
+                <input
+                  id="guest-name"
+                  className="input"
+                  placeholder="Your display name (optional)"
+                  value={guestName}
+                  onChange={e => setGuestName(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleGuest()}
+                  style={{ marginBottom: 12 }}
+                />
+                <button
+                  id="btn-guest-login"
+                  className="btn-primary"
+                  style={{ width: '100%' }}
+                  onClick={handleGuest}
+                  disabled={guestMutation.isPending}
+                >
+                  {guestMutation.isPending ? <span className="spin">⟳</span> : '✨'}&nbsp;
+                  {guestMutation.isPending ? 'Signing in…' : 'Continue as Guest'}
+                </button>
+              </>
+            ) : (
+              <form onSubmit={e => { e.preventDefault(); emailMutation.mutate(); }}>
+                {authMode === 'register' && (
+                  <input id="register-name" className="input" placeholder="Display name" value={guestName}
+                    onChange={e => setGuestName(e.target.value)} style={{ marginBottom: 10 }} />
+                )}
+                <input id="auth-email" className="input" type="email" placeholder="Email" autoComplete="email"
+                  value={email} onChange={e => setEmail(e.target.value)} style={{ marginBottom: 10 }} />
+                <input id="auth-password" className="input" type="password"
+                  placeholder={authMode === 'register' ? 'Password (8+ characters)' : 'Password'}
+                  autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                  value={password} onChange={e => setPassword(e.target.value)} style={{ marginBottom: 12 }} />
+                <button id="btn-email-auth" className="btn-primary" style={{ width: '100%' }}
+                  disabled={emailMutation.isPending || !email || !password}>
+                  {emailMutation.isPending ? 'Please wait…' : authMode === 'register' ? 'Create account' : 'Log in'}
+                </button>
+              </form>
+            )}
+
+            {spotifyEnabled && (
+              <button id="btn-spotify-login" className="btn-ghost" onClick={loginWithSpotify}
+                style={{ width: '100%', marginTop: 10, borderColor: 'rgba(29,185,84,0.4)' }}>
+                🎵 Continue with Spotify
+              </button>
+            )}
           </div>
         ) : (
           <div className="glass" style={{ padding: '14px 20px', marginBottom: 24, display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -156,6 +227,17 @@ export default function LandingPage() {
                   onChange={e => setRoomName(e.target.value)}
                   style={{ marginBottom: 18 }}
                 />
+                <label style={{ display: 'block', fontWeight: 600, marginBottom: 8, color: 'var(--text-muted)', fontSize: '0.85rem' }}>PASSWORD <span style={{ fontWeight: 400, color: 'var(--text-faint)' }}>(optional)</span></label>
+                <input
+                  id="room-password-create"
+                  className="input"
+                  type="password"
+                  placeholder="Leave empty for an open room"
+                  value={roomPassword}
+                  onChange={e => setRoomPassword(e.target.value)}
+                  autoComplete="new-password"
+                  style={{ marginBottom: 18 }}
+                />
                 <label style={{ display: 'block', fontWeight: 600, marginBottom: 10, color: 'var(--text-muted)', fontSize: '0.85rem' }}>VIBE</label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 18 }}>
                   {VIBES.map(v => (
@@ -184,7 +266,7 @@ export default function LandingPage() {
         )}
 
         <p style={{ textAlign: 'center', marginTop: 28, color: 'var(--text-faint)', fontSize: '0.75rem' }}>
-          No account needed · Works in real-time · 100% free
+          Guests welcome · Works in real-time · 100% free
         </p>
       </div>
     </div>

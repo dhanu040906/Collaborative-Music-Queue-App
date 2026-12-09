@@ -17,7 +17,7 @@ export function SocketProvider({ children }) {
       return;
     }
 
-    const socket = io(import.meta.env.VITE_API_URL || 'http://localhost:3000', {
+    const socket = io(import.meta.env.VITE_WS_URL || import.meta.env.VITE_API_URL || 'http://localhost:3000', {
       auth: { token },
       transports: ['websocket'],
     });

@@ -1,41 +1,49 @@
-import { useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/client';
+import { takeReturnTo } from '../utils/returnTo';
+
+// The backend redirects here as /callback#token=…&platform=… (fragment, so the
+// token never reaches server logs). Older links using ?token= still work.
+function readParams() {
+  const hash = new URLSearchParams(window.location.hash.slice(1));
+  const query = new URLSearchParams(window.location.search);
+  const get = (k) => hash.get(k) || query.get(k);
+  return { token: get('token'), platform: get('platform'), error: get('error') };
+}
 
 export default function CallbackPage() {
-  const [params]  = useSearchParams();
   const navigate  = useNavigate();
   const { login } = useAuth();
+  // Read once: the effect below clears the URL
+  const [params] = useState(readParams);
+  const { platform } = params;
 
   useEffect(() => {
-    const token    = params.get('token');
-    const platform = params.get('platform'); // 'spotify' | 'youtube' — set when linking
-    const error    = params.get('error');
+    const { token, error } = params;
+    // Remove the token from the address bar / history right away
+    window.history.replaceState(null, '', '/callback');
 
-    if (error) { navigate('/profile?error=' + error); return; }
-    if (!token) { navigate('/'); return; }
+    if (error) { navigate('/profile?error=' + error, { replace: true }); return; }
+    if (!token) { navigate('/', { replace: true }); return; }
 
-    // Save token then fetch the updated user profile
     localStorage.setItem('mc_token', token);
     api.get('/auth/me')
       .then(r => {
         login(token, r.data);
-        // If this was a platform-linking callback, go back to profile
-        navigate(platform ? '/profile' : '/');
+        const returnTo = takeReturnTo();
+        navigate(returnTo || (platform ? '/profile' : '/'), { replace: true });
       })
-      .catch(() => navigate('/'));
-  }, []);
+      .catch(() => navigate('/', { replace: true }));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 16 }}>
       <span style={{ fontSize: 36 }} className="spin">⟳</span>
       <div style={{ color: 'var(--text-muted)' }}>
-        {params.get('platform')
-          ? `Connecting ${params.get('platform')}…`
-          : 'Signing you in…'}
+        {platform ? `Connecting ${platform}…` : 'Signing you in…'}
       </div>
     </div>
   );
 }
-

@@ -1,0 +1,49 @@
+# Render Blueprint: deploys the backend API and the frontend together.
+# Render dashboard → New → Blueprint → pick this repo. Values marked
+# "sync: false" are asked for during setup (they are your secrets).
+services:
+  - type: web
+    name: musiccollab-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /ping
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI          # MongoDB Atlas connection string
+        sync: false
+      - key: REDIS_URL            # Redis Cloud URL (optional; leave empty for in-memory)
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true       # Render creates a strong random value
+      - key: FRONTEND_URL         # e.g. https://musiccollab-web.onrender.com
+        sync: false
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
+      - key: SPOTIFY_CLIENT_SECRET
+        sync: false
+      - key: SPOTIFY_REDIRECT_URI # https://<api-host>/auth/spotify/callback
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI  # https://<api-host>/auth/youtube/callback
+        sync: false
+
+  - type: web
+    name: musiccollab-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite             # single-page app: every path serves index.html
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL         # https://musiccollab-api.onrender.com
+        sync: false

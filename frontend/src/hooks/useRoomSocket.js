@@ -1,52 +1,69 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSocket } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
 
-export function useRoomSocket(roomId) {
+/**
+ * Live room state over Socket.io.
+ *
+ * @param {string|null} roomId  only connects once this is set (i.e. after joining via REST)
+ * @param {object} handlers     { onKicked, onRoomClosed, onError }
+ */
+export function useRoomSocket(roomId, handlers = {}) {
   const { socket } = useSocket();
-  const { user }   = useAuth();
-  const [queue,   setQueue]   = useState([]);
+  const { user } = useAuth();
+  const [queue, setRawQueue] = useState([]);
   const [members, setMembers] = useState([]);
-  const joined = useRef(false);
+  const [nowPlaying, setNowPlaying] = useState(null);
+  const [ready, setReady] = useState(false);
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+
+  // Broadcasts carry each item's votes; work out this user's own vote locally.
+  const userId = user?.id;
+  const withMyVote = useCallback((items) => items.map((item) => ({
+    ...item,
+    myVote: item.votes?.find((v) => v.userId === String(userId))?.value ?? item.myVote ?? 0,
+  })), [userId]);
+  const setQueue = useCallback((items) => setRawQueue(withMyVote(items || [])), [withMyVote]);
 
   useEffect(() => {
-    if (!socket || !roomId || !user || joined.current) return;
+    if (!socket || !roomId || !userId) return;
 
-    socket.emit('join_room', {
-      roomId,
-      displayName: user.displayName,
-      avatarUrl:   user.avatarUrl,
-    });
-    joined.current = true;
-
-    socket.on('room_state',      ({ queue: q, members: m }) => { setQueue(q); setMembers(m); });
-    socket.on('song_added',      () => {});                      // queue_reordered handles it
-    socket.on('queue_reordered', (q) => setQueue(q));
-    socket.on('members_updated', (m) => setMembers(m));
-    socket.on('song_removed',    () => {});
+    const join = () => socket.emit('join_room', { roomId });
+    const listeners = {
+      room_state:      (s) => { setQueue(s.queue); setMembers(s.members || []); setNowPlaying(s.nowPlaying || null); setReady(true); },
+      queue_reordered: (q) => setQueue(q),
+      members_updated: (m) => setMembers(m),
+      now_playing:     (item) => setNowPlaying(item),
+      kicked:          (p) => handlersRef.current.onKicked?.(p),
+      room_closed:     (p) => handlersRef.current.onRoomClosed?.(p),
+      error:           (e) => handlersRef.current.onError?.(e),
+      connect:         join, // re-join automatically after a reconnect / server restart
+    };
+    Object.entries(listeners).forEach(([ev, fn]) => socket.on(ev, fn));
+    if (socket.connected) join();
 
     return () => {
-      socket.off('room_state');
-      socket.off('song_added');
-      socket.off('queue_reordered');
-      socket.off('members_updated');
-      socket.off('song_removed');
+      Object.entries(listeners).forEach(([ev, fn]) => socket.off(ev, fn));
       socket.emit('leave_room', { roomId });
-      joined.current = false;
+      setReady(false);
     };
-  }, [socket, roomId, user]);
+  }, [socket, roomId, userId, setQueue]);
 
-  const addSong = useCallback((song) => {
-    socket?.emit('add_song', { roomId, song });
-  }, [socket, roomId]);
+  // Emit with an acknowledgement; resolves with data or rejects with { code, message }.
+  const emit = useCallback((event, payload) => new Promise((resolve, reject) => {
+    if (!socket?.connected) return reject({ message: 'Not connected, retrying…' });
+    socket.emit(event, { roomId, ...payload }, (res) => (res?.ok ? resolve(res.data) : reject(res?.error || {})));
+  }), [socket, roomId]);
 
-  const vote = useCallback((itemId, value) => {
-    socket?.emit('vote', { roomId, itemId, value });
-  }, [socket, roomId]);
-
-  const removeSong = useCallback((itemId) => {
-    socket?.emit('remove_song', { roomId, itemId });
-  }, [socket, roomId]);
-
-  return { queue, members, addSong, vote, removeSong };
+  return {
+    queue, members, nowPlaying, ready,
+    addSong:    (song) => emit('add_song', { song }),
+    vote:       (itemId, value) => emit('vote', { itemId, value }),
+    removeSong: (itemId) => emit('remove_song', { itemId }),
+    playNext:   () => emit('play_next'),
+    skip:       () => emit('skip_song'),
+    clearQueue: () => emit('clear_queue'),
+    kick:       (targetId) => emit('kick_member', { userId: targetId }),
+  };
 }

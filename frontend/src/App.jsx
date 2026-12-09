@@ -1,20 +1,35 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
-import RoomPage from './pages/RoomPage';
-import ProfilePage from './pages/ProfilePage';
 import CallbackPage from './pages/CallbackPage';
-import TransferPage from './pages/TransferPage';
+
+// Heavier pages load on demand so the landing page opens fast.
+const RoomPage     = lazy(() => import('./pages/RoomPage'));
+const ProfilePage  = lazy(() => import('./pages/ProfilePage'));
+const TransferPage = lazy(() => import('./pages/TransferPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+
+function PageLoading() {
+    return (
+        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+            <span className="spin" style={{ fontSize: 28 }}>⟳</span>
+        </div>
+    );
+}
 
 export default function App() {
     return (
         <BrowserRouter>
-            <Routes>
-                <Route path="/" element={<LandingPage />} />
-                <Route path="/room/:code" element={<RoomPage />} />
-                <Route path="/profile" element={<ProfilePage />} />
-                <Route path="/callback" element={<CallbackPage />} />
-                <Route path="/transfer" element={<TransferPage />} />
-            </Routes>
+            <Suspense fallback={<PageLoading />}>
+                <Routes>
+                    <Route path="/" element={<LandingPage />} />
+                    <Route path="/room/:code" element={<RoomPage />} />
+                    <Route path="/profile" element={<ProfilePage />} />
+                    <Route path="/callback" element={<CallbackPage />} />
+                    <Route path="/transfer" element={<TransferPage />} />
+                    <Route path="*" element={<NotFoundPage />} />
+                </Routes>
+            </Suspense>
         </BrowserRouter>
     );
 }

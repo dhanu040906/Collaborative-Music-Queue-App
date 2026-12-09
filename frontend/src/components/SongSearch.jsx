@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { searchTracks } from '../api/spotify';
-
-function msToMinSec(ms) {
-  const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
+import toast from 'react-hot-toast';
+import { formatDuration, errorMessage } from '../utils/formatDuration';
 
 export default function SongSearch({ onAdd }) {
   const [query,   setQuery]   = useState('');
@@ -23,7 +20,7 @@ export default function SongSearch({ onAdd }) {
         const data = await searchTracks(query);
         setResults(data);
         setOpen(true);
-      } catch { setResults([]); }
+      } catch (err) { setResults([]); toast.error(errorMessage(err, 'Search failed'), { id: 'search-error' }); }
       finally { setLoading(false); }
     }, 350);
     return () => clearTimeout(debounce.current);
@@ -89,7 +86,7 @@ export default function SongSearch({ onAdd }) {
                 <div style={{ fontWeight: 600, fontSize: '0.875rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.title}</div>
                 <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.artist}</div>
               </div>
-              <div style={{ color: 'var(--text-faint)', fontSize: '0.75rem', flexShrink: 0 }}>{msToMinSec(track.durationMs)}</div>
+              <div style={{ color: 'var(--text-faint)', fontSize: '0.75rem', flexShrink: 0 }}>{formatDuration(track.durationMs)}</div>
               <div style={{ color: 'var(--accent)', fontSize: '1.1rem', flexShrink: 0 }}>＋</div>
             </div>
           ))}

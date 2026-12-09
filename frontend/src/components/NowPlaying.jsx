@@ -1,14 +1,20 @@
-function msToMinSec(ms) {
-  const s = Math.floor((ms || 0) / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
+import { formatDuration } from '../utils/formatDuration';
 
-export default function NowPlaying({ song }) {
+export default function NowPlaying({ song, upNext, isOwner, onNext, busy }) {
   if (!song) {
     return (
-      <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-faint)', fontSize: '0.85rem' }}>
+      <div style={{ textAlign: 'center', padding: '12px 0', color: 'var(--text-faint)', fontSize: '0.85rem' }}>
         <div style={{ fontSize: 28, marginBottom: 6 }}>⏸️</div>
-        Nothing playing yet.<br/>Add songs and upvote your favourites!
+        Nothing playing yet.
+        {upNext && (
+          <div style={{ marginTop: 6 }}>Up next: <strong style={{ color: 'var(--text-muted)' }}>{upNext.title}</strong></div>
+        )}
+        {isOwner && upNext && (
+          <button id="btn-start-playing" className="btn-primary" onClick={onNext} disabled={busy} style={{ marginTop: 14, width: '100%' }}>
+            ▶ Start with the top song
+          </button>
+        )}
+        {!upNext && <div style={{ marginTop: 4 }}>Add songs and upvote your favourites!</div>}
       </div>
     );
   }
@@ -22,16 +28,26 @@ export default function NowPlaying({ song }) {
         <img
           src={song.albumArt}
           alt={song.title}
-          style={{ width: 110, height: 110, borderRadius: 16, objectFit: 'cover', boxShadow: '0 8px 32px rgba(29,185,84,0.3)' }}
-          onError={e => { e.target.style.background='#1a1a2e'; e.target.src=''; }}
+          style={{ width: 110, height: 110, borderRadius: 16, objectFit: 'cover', background: '#1a1a2e', boxShadow: '0 8px 32px rgba(29,185,84,0.3)' }}
+          onError={e => { e.target.style.visibility = 'hidden'; }}
         />
         <div style={{ position: 'absolute', inset: 0, borderRadius: 16, border: '2px solid var(--accent)', animation: 'pulse-ring 2.5s infinite' }} />
       </div>
       <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 2, padding: '0 8px' }}>{song.title}</div>
       <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginBottom: 4 }}>{song.artist}</div>
-      <div style={{ color: 'var(--accent)', fontSize: '0.8rem', fontWeight: 600 }}>
-        👍 {song.voteCount > 0 ? '+' : ''}{song.voteCount} votes
+      <div style={{ color: 'var(--text-faint)', fontSize: '0.75rem' }}>
+        {formatDuration(song.durationMs)} · added by {song.addedBy?.displayName || 'someone'}
       </div>
+      {upNext && (
+        <div style={{ marginTop: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          Up next: <strong>{upNext.title}</strong>
+        </div>
+      )}
+      {isOwner && (
+        <button id="btn-next-song" className="btn-primary" onClick={onNext} disabled={busy} style={{ marginTop: 14, width: '100%' }}>
+          ⏭ {upNext ? 'Next song' : 'Finish song'}
+        </button>
+      )}
     </div>
   );
 }
