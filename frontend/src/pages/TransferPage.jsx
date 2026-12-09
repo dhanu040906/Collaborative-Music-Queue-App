@@ -98,6 +98,36 @@ function Spinner() {
   );
 }
 
+// ─── Live progress for a running transfer ───────────────────────────────────────
+const PHASE_LABEL = {
+  queued:   'Starting…',
+  reading:  'Reading your playlist…',
+  matching: 'Finding songs on the other platform…',
+  creating: 'Creating the new playlist…',
+  adding:   'Adding songs…',
+};
+
+function TransferProgress({ job }) {
+  const pct = job?.totalTracks ? Math.round((job.processed / job.totalTracks) * 100) : 0;
+  return (
+    <div id="transfer-progress" style={{ marginTop: 20, textAlign: 'center' }}>
+      <div style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 10 }}>
+        <span className="spin" style={{ display: 'inline-block' }}>⟳</span>&nbsp; {PHASE_LABEL[job?.phase] || 'Working…'}
+      </div>
+      <div style={{ height: 8, background: 'var(--border)', borderRadius: 99, overflow: 'hidden' }}>
+        <div style={{ height: '100%', width: `${job?.phase === 'creating' || job?.phase === 'adding' ? 100 : pct}%`, background: 'var(--accent)', transition: 'width 0.4s ease' }} />
+      </div>
+      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 8 }}>
+        {job?.totalTracks ? `${job.processed} / ${job.totalTracks} songs checked` : 'Getting ready…'}
+        {job?.failedTracks?.length ? ` · ${job.failedTracks.length} not found so far` : ''}
+      </div>
+      <div style={{ fontSize: '0.72rem', color: 'var(--text-faint)', marginTop: 6 }}>
+        You can leave this page; the transfer keeps running on the server.
+      </div>
+    </div>
+  );
+}
+
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function TransferPage() {
   const { user, token } = useAuth();
@@ -381,24 +411,28 @@ export default function TransferPage() {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
-                <button className="btn-ghost" onClick={() => wizard.setStep(4)} style={{ flex: 1 }}>← Back</button>
-                <button
-                  id="transfer-start-btn"
-                  className="btn-primary"
-                  disabled={wizard.transferMutation.isPending}
-                  onClick={() => wizard.transferMutation.mutate()}
-                  style={{ flex: 2 }}
-                >
-                  {wizard.transferMutation.isPending
-                    ? <><span className="spin" style={{ width: 16, height: 16, border: '2px solid rgba(0,0,0,0.3)', borderTopColor: '#000', borderRadius: '50%', display: 'inline-block' }} /> Transferring…</>
-                    : '🚀 Start Transfer'}
-                </button>
-              </div>
+              {wizard.isRunning ? (
+                <TransferProgress job={wizard.job} />
+              ) : (
+                <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
+                  <button className="btn-ghost" onClick={() => wizard.setStep(4)} style={{ flex: 1 }}>← Back</button>
+                  <button
+                    id="transfer-start-btn"
+                    className="btn-primary"
+                    disabled={wizard.transferMutation.isPending}
+                    onClick={() => wizard.transferMutation.mutate()}
+                    style={{ flex: 2 }}
+                  >
+                    {wizard.transferMutation.isPending ? 'Starting…' : wizard.job?.status === 'failed' ? '🔁 Try again' : '🚀 Start Transfer'}
+                  </button>
+                </div>
+              )}
 
-              {wizard.transferMutation.isError && (
+              {(wizard.transferMutation.isError || wizard.job?.status === 'failed') && (
                 <div style={{ marginTop: 12, color: 'var(--danger)', fontSize: '0.83rem', textAlign: 'center' }}>
-                  {wizard.transferMutation.error?.response?.data?.error || 'Transfer failed. Please try again.'}
+                  {wizard.job?.status === 'failed'
+                    ? `${wizard.job.error}${wizard.job.processed ? ` (got through ${wizard.job.processed} of ${wizard.job.totalTracks} songs)` : ''}`
+                    : wizard.transferMutation.error?.response?.data?.error || 'Transfer failed. Please try again.'}
                 </div>
               )}
             </div>

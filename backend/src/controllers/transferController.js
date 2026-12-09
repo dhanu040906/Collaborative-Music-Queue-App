@@ -5,85 +5,49 @@
  */
 
 const transferService = require('../services/transferService');
-const { z } = require('zod');
+const { HttpError } = require('../utils/httpError');
 
-const transferSchema = z.object({
-  sourcePlatform:   z.enum(['spotify', 'youtube']),
-  sourcePlaylistId: z.string().min(1),
-  destPlatform:     z.enum(['spotify', 'youtube']),
-  destPlaylistName: z.string().min(1).max(150),
-});
+const PLATFORMS = ['spotify', 'youtube'];
+
+function requirePlatform(req, platform) {
+  if (!PLATFORMS.includes(platform)) {
+    throw new HttpError(400, 'platform must be "spotify" or "youtube"', 'BAD_PLATFORM');
+  }
+  if (!req.user.hasPlatform(platform)) {
+    throw new HttpError(403, `${platform} is not connected. Visit /profile to connect.`, 'PLATFORM_NOT_CONNECTED');
+  }
+}
 
 // GET /api/transfer/playlists?platform=spotify|youtube
-exports.listPlaylists = async (req, res, next) => {
-  try {
-    const { platform } = req.query;
-    if (!['spotify', 'youtube'].includes(platform)) {
-      return res.status(400).json({ error: 'platform must be "spotify" or "youtube"' });
-    }
-    if (!req.user.hasPlatform(platform)) {
-      return res.status(403).json({
-        error: `${platform} is not connected. Visit /profile to connect.`,
-        code:  'PLATFORM_NOT_CONNECTED',
-      });
-    }
-    const playlists = await transferService.getUserPlaylists(req.user, platform);
-    res.json({ platform, playlists });
-  } catch (err) { next(err); }
+exports.listPlaylists = async (req, res) => {
+  const { platform } = req.query;
+  requirePlatform(req, platform);
+  const playlists = await transferService.getUserPlaylists(req.user, platform);
+  res.json({ platform, playlists });
 };
 
 // GET /api/transfer/playlists/:id/tracks?platform=spotify|youtube
-exports.previewTracks = async (req, res, next) => {
-  try {
-    const { platform } = req.query;
-    const { id }       = req.params;
-    if (!['spotify', 'youtube'].includes(platform)) {
-      return res.status(400).json({ error: 'platform must be "spotify" or "youtube"' });
-    }
-    if (!req.user.hasPlatform(platform)) {
-      return res.status(403).json({ error: `${platform} is not connected`, code: 'PLATFORM_NOT_CONNECTED' });
-    }
-    const tracks = await transferService.getPlaylistTracks(req.user, platform, id);
-    res.json({ platform, playlistId: id, tracks, count: tracks.length });
-  } catch (err) { next(err); }
+exports.previewTracks = async (req, res) => {
+  const { platform } = req.query;
+  requirePlatform(req, platform);
+  const tracks = await transferService.getPlaylistTracks(req.user, platform, req.params.id);
+  res.json({ platform, playlistId: req.params.id, tracks, count: tracks.length });
 };
 
-// POST /api/transfer
-exports.startTransfer = async (req, res, next) => {
-  try {
-    const parsed = transferSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: 'Invalid request', details: parsed.error.flatten() });
-    }
+// POST /api/transfer  → 202 { id, status: 'pending', … }
+exports.startTransfer = async (req, res) => {
+  const { sourcePlatform, destPlatform } = req.body;
+  requirePlatform(req, sourcePlatform);
+  requirePlatform(req, destPlatform);
+  res.status(202).json(await transferService.startTransfer(req.user, req.body));
+};
 
-    const { sourcePlatform, sourcePlaylistId, destPlatform, destPlaylistName } = parsed.data;
+// GET /api/transfer/jobs  → your 10 most recent transfers
+exports.listTransfers = async (req, res) => {
+  res.json(await transferService.listTransfers(req.user));
+};
 
-    // Check both platforms are connected
-    for (const p of [sourcePlatform, destPlatform]) {
-      if (!req.user.hasPlatform(p)) {
-        return res.status(403).json({
-          error: `${p} is not connected. Visit /profile to connect.`,
-          code:  'PLATFORM_NOT_CONNECTED',
-        });
-      }
-    }
-
-    const result = await transferService.transferPlaylist(
-      req.user,
-      sourcePlatform,
-      sourcePlaylistId,
-      destPlatform,
-      destPlaylistName
-    );
-
-    res.json({
-      success:      true,
-      transferred:  result.transferred,
-      failed:       result.failed,
-      totalTracks:  result.totalTracks,
-      failedTracks: result.failedTracks,
-      playlistUrl:  result.playlistUrl,
-      destPlatform,
-    });
-  } catch (err) { next(err); }
+// GET /api/transfer/jobs/:id  → progress / result of one transfer
+exports.getTransfer = async (req, res) => {
+  res.json(await transferService.getTransfer(req.user, req.params.id));
 };

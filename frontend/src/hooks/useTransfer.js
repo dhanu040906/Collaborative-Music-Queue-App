@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useSocket } from '../context/SocketContext';
 import {
   fetchPlaylists,
   fetchPlaylistTracks,
   startTransfer as apiStartTransfer,
+  getTransferJob,
   connectPlatform as apiConnectPlatform,
   disconnectPlatform as apiDisconnectPlatform,
 } from '../api/transfer';
@@ -37,6 +39,9 @@ export function useTransferWizard() {
   const [destPlatform, setDestPlatform]   = useState(null);
   const [destName, setDestName]           = useState('');
   const [result, setResult]               = useState(null);
+  const [jobId, setJobId]                 = useState(null);
+  const queryClient                       = useQueryClient();
+  const { socket }                        = useSocket() || {};
 
   // Step 2 — fetch playlists from source platform
   const playlistsQuery = useQuery({
@@ -54,7 +59,7 @@ export function useTransferWizard() {
     staleTime: 30_000,
   });
 
-  // Step 6 — transfer mutation
+  // Step 5 — start the background job
   const transferMutation = useMutation({
     mutationFn: () => apiStartTransfer({
       sourcePlatform,
@@ -62,12 +67,35 @@ export function useTransferWizard() {
       destPlatform,
       destPlaylistName: destName || sourcePlaylist.name,
     }),
-    onSuccess: (data) => { setResult(data); setStep(6); },
+    onSuccess: (job) => { setJobId(job.id); queryClient.setQueryData(['transfer-job', job.id], job); },
   });
+
+  // Follow the job: polling every 2s as a fallback, socket pushes for instant updates
+  const jobQuery = useQuery({
+    queryKey: ['transfer-job', jobId],
+    queryFn:  () => getTransferJob(jobId),
+    enabled:  !!jobId,
+    refetchInterval: (q) => (['done', 'failed'].includes(q.state.data?.status) ? false : 2000),
+  });
+  useEffect(() => {
+    if (!socket || !jobId) return;
+    const onProgress = (job) => { if (job.id === jobId) queryClient.setQueryData(['transfer-job', jobId], job); };
+    socket.on('transfer_progress', onProgress);
+    return () => socket.off('transfer_progress', onProgress);
+  }, [socket, jobId, queryClient]);
+
+  const job = jobQuery.data || null;
+  // Finished successfully → show the results step
+  useEffect(() => {
+    if (job?.status === 'done') {
+      setResult({ ...job, destPlatform: job.destPlatform });
+      setStep(6);
+    }
+  }, [job?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reset = () => {
     setStep(1); setSourcePlatform(null); setSourcePlaylist(null);
-    setDestPlatform(null); setDestName(''); setResult(null);
+    setDestPlatform(null); setDestName(''); setResult(null); setJobId(null);
   };
 
   return {
@@ -77,6 +105,8 @@ export function useTransferWizard() {
     destPlatform, setDestPlatform,
     destName, setDestName,
     result,
+    job,
+    isRunning: !!job && ['pending', 'running'].includes(job.status),
     playlistsQuery,
     tracksQuery,
     transferMutation,
