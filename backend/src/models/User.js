@@ -12,7 +12,8 @@ const userSchema = new mongoose.Schema({
   displayName: { type: String, required: true, trim: true },
   avatarUrl:   { type: String, default: '' },
   isGuest:     { type: Boolean, default: true },
-  email:       { type: String },
+  email:        { type: String, lowercase: true, trim: true },
+  passwordHash: { type: String, select: false },   // only for email/password accounts
 
   /**
    * Multi-platform OAuth tokens.
@@ -24,6 +25,12 @@ const userSchema = new mongoose.Schema({
     youtube: { type: platformTokenSchema, default: undefined },
   },
 }, { timestamps: true });
+
+// Unique only when a real email is set (guests and some OAuth users have none).
+userSchema.index(
+  { email: 1 },
+  { unique: true, partialFilterExpression: { email: { $type: 'string', $gt: '' } } }
+);
 
 /** Convenience getter — returns true if a given platform is connected */
 userSchema.methods.hasPlatform = function(name) {

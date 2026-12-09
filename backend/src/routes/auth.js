@@ -1,33 +1,26 @@
 const router = require('express').Router();
-const {
-  guestLogin,
-  getMe,
-  spotifyConnect,
-  spotifyCallback,
-  youtubeConnect,
-  youtubeCallback,
-  disconnectPlatform,
-} = require('../controllers/authController');
+const rateLimit = require('express-rate-limit');
+const c = require('../controllers/authController');
 const requireAuth = require('../middleware/auth');
-const validate    = require('../middleware/validate');
-const { z }       = require('zod');
+const validate = require('../middleware/validate');
+const schemas = require('../schemas');
 
-const guestSchema = z.object({ displayName: z.string().max(40).optional() });
+// Slow down password guessing
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false });
 
-// Existing
-router.post('/guest', validate(guestSchema), guestLogin);
-router.get('/me', requireAuth, getMe);
+router.post('/guest',    validate(schemas.guest), c.guestLogin);
+router.post('/register', loginLimiter, validate(schemas.register), c.register);
+router.post('/login',    loginLimiter, validate(schemas.login), c.login);
+router.get('/me',        requireAuth, c.getMe);
 
 // Spotify OAuth
-router.get('/spotify',          spotifyConnect);
-router.get('/spotify/callback', spotifyCallback);
+router.get('/spotify',          c.spotifyConnect);
+router.get('/spotify/callback', c.spotifyCallback);
 
 // YouTube OAuth
-router.get('/youtube',          youtubeConnect);
-router.get('/youtube/callback', youtubeCallback);
+router.get('/youtube',          c.youtubeConnect);
+router.get('/youtube/callback', c.youtubeCallback);
 
-// Disconnect a platform
-router.delete('/disconnect/:platform', requireAuth, disconnectPlatform);
+router.delete('/disconnect/:platform', requireAuth, c.disconnectPlatform);
 
 module.exports = router;
-
