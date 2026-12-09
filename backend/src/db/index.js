@@ -1,9 +1,15 @@
 const mongoose = require('mongoose');
+const config = require('../config');
 
 async function connectDB() {
-  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/musiccollab';
-  await mongoose.connect(uri);
-  console.log('✅ MongoDB connected to', uri.split('@').pop());
+  await mongoose.connect(config.mongoUri);
+  // Build unique indexes (e.g. one song per room) before serving traffic.
+  // If existing data breaks a new unique index (e.g. old duplicate songs), log it and keep going.
+  for (const model of Object.values(mongoose.models)) {
+    try { await model.syncIndexes(); }
+    catch (err) { console.warn(`⚠️  Could not sync indexes for ${model.modelName}: ${err.message}`); }
+  }
+  console.log('✅ MongoDB connected to', config.mongoUri.split('@').pop());
 }
 
 module.exports = { connectDB };

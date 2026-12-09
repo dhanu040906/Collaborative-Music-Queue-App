@@ -1,19 +1,22 @@
 const router = require('express').Router();
-const { createRoom, getRoomByJoinCode, getRoomById, deleteRoom } = require('../controllers/roomController');
+const rateLimit = require('express-rate-limit');
+const c = require('../controllers/roomController');
 const requireAuth = require('../middleware/auth');
-const requiresOwner = require('../middleware/requiresOwner');
 const validate = require('../middleware/validate');
-const { z } = require('zod');
+const schemas = require('../schemas');
 
-const VIBES = ['chill', 'hype', 'study', 'party', 'road-trip'];
-const createSchema = z.object({
-  name: z.string().min(1).max(60),
-  vibe: z.enum(VIBES).optional(),
-});
+// Stop brute-forcing room passwords
+const joinLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
 
-router.post('/',              requireAuth, validate(createSchema), createRoom);
-router.get('/code/:joinCode', requireAuth, getRoomByJoinCode);
-router.get('/:id',            requireAuth, getRoomById);
-router.delete('/:id',         requireAuth, requiresOwner, deleteRoom);
+router.post('/',                   requireAuth, validate(schemas.createRoom), c.createRoom);
+router.get('/code/:joinCode',      requireAuth, c.getRoomByJoinCode);
+router.get('/:id',                 requireAuth, c.getRoomById);
+router.post('/:id/join',           requireAuth, joinLimiter, validate(schemas.joinRoom), c.joinRoom);
+router.delete('/:id',              requireAuth, c.deleteRoom);          // owner (checked in service)
+router.post('/:id/next',           requireAuth, c.playNext);            // owner
+router.post('/:id/skip',           requireAuth, c.skip);                // owner
+router.post('/:id/kick/:userId',   requireAuth, c.kick);                // owner
+router.get('/:id/analytics',       requireAuth, c.analytics);
+router.post('/:id/export',         requireAuth, validate(schemas.exportRoom), c.exportToSpotify);
 
 module.exports = router;
