@@ -1,50 +1,32 @@
-const jwt = require('jsonwebtoken');
-const QueueItem = require('../models/QueueItem');
-const Room = require('../models/Room');
-
-// In-memory presence: roomId -> Map<socketId, { userId, displayName, avatarUrl }>
-const roomMembers = new Map();
-
-function getMembers(roomId) {
-  return Array.from((roomMembers.get(roomId) || new Map()).values());
-}
-
-function formatItem(item, currentUserId) {
-  const myVote = item.votes?.find(v => v.userId.toString() === currentUserId?.toString());
-  return {
-    id: item._id,
-    spotifyTrackId: item.spotifyTrackId,
-    title: item.title,
-    artist: item.artist,
-    albumArt: item.albumArt,
-    durationMs: item.durationMs,
-    voteCount: item.voteCount,
-    myVote: myVote?.value ?? 0,
-    addedBy: {
-      id: item.addedBy?._id || item.addedBy,
-      displayName: item.addedBy?.displayName,
-      avatarUrl: item.addedBy?.avatarUrl,
-    },
-    addedAt: item.createdAt,
-  };
-}
-
-async function getSortedQueue(roomId) {
-  const items = await QueueItem.find({ roomId })
-    .populate('addedBy', 'displayName avatarUrl')
-    .sort({ voteCount: -1, createdAt: 1 });
-  return items;
-}
+/**
+ * roomSocket.js — real-time layer.
+ *
+ * Presence (join/leave) lives here. Queue actions sent over the socket call
+ * the same roomService functions as the REST API, which do the broadcasting.
+ *
+ * Client → Server: join_room, leave_room, add_song, vote, remove_song,
+ *                  skip_song, play_next, clear_queue, kick_member
+ * Server → Client: room_state, members_updated, member_joined, member_left,
+ *                  song_added, song_removed, vote_updated, queue_reordered,
+ *                  queue_cleared, now_playing, kicked, room_closed, error
+ */
+const User = require('../models/User');
+const rooms = require('../services/roomService');
+const presence = require('../services/presence');
+const realtime = require('../services/realtime');
+const { verifyUserToken } = require('../utils/jwt');
 
 function initSocket(io) {
-  const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
+  realtime.setIo(io);
 
-  // Auth middleware on handshake
-  io.use((socket, next) => {
-    const token = socket.handshake.auth?.token;
-    if (!token) return next(new Error('Unauthorized'));
+  // Verify the JWT on the handshake and load the user once per connection
+  io.use(async (socket, next) => {
     try {
-      socket.data.user = jwt.verify(token, JWT_SECRET);
+      const { userId } = verifyUserToken(socket.handshake.auth?.token);
+      const user = await User.findById(userId);
+      if (!user) return next(new Error('Unauthorized'));
+      socket.data.user = user;
+      socket.data.rooms = new Set();
       next();
     } catch {
       next(new Error('Unauthorized'));
@@ -52,143 +34,65 @@ function initSocket(io) {
   });
 
   io.on('connection', (socket) => {
-    const { userId } = socket.data.user;
-    console.log(`🔌 Socket connected: ${socket.id} (user ${userId})`);
+    const user = socket.data.user;
+    const userId = String(user._id);
+    socket.join(`user:${userId}`); // lets us reach all of this user's tabs (e.g. when kicked)
 
-    // --- join_room ---
-    socket.on('join_room', async ({ roomId, displayName, avatarUrl }) => {
+    // Wrap handlers: errors go back to the sender only, never the whole room
+    const on = (event, handler) => socket.on(event, async (payload = {}, ack) => {
+      try {
+        const result = await handler(payload);
+        if (typeof ack === 'function') ack({ ok: true, data: result });
+      } catch (err) {
+        const error = { code: err.code || 'ERROR', message: err.status ? err.message : 'Something went wrong' };
+        if (!err.status) console.error(`[socket ${event}]`, err);
+        socket.emit('error', error);
+        if (typeof ack === 'function') ack({ ok: false, error });
+      }
+    });
+
+    on('join_room', async ({ roomId }) => {
+      roomId = String(roomId || '');
+      const state = await rooms.getRoomState(roomId, user._id); // throws if not a member / banned
       socket.join(roomId);
-
-      if (!roomMembers.has(roomId)) roomMembers.set(roomId, new Map());
-      roomMembers.get(roomId).set(socket.id, { userId, displayName, avatarUrl });
-
-      const members = getMembers(roomId);
+      if (!socket.data.rooms.has(roomId)) {
+        socket.data.rooms.add(roomId);
+        const profile = { userId, displayName: user.displayName, avatarUrl: user.avatarUrl };
+        const firstTab = await presence.addConnection(roomId, profile);
+        if (firstTab) socket.to(roomId).emit('member_joined', profile);
+      }
+      const members = await presence.getMembers(roomId);
       io.to(roomId).emit('members_updated', members);
-
-      // Send current queue state to the joining user
-      const queue = await getSortedQueue(roomId);
-      socket.emit('room_state', {
-        queue: queue.map(i => formatItem(i, userId)),
-        members,
-      });
-
-      socket.to(roomId).emit('member_joined', { userId, displayName, avatarUrl });
+      socket.emit('room_state', { ...state, members });
     });
 
-    // --- add_song ---
-    socket.on('add_song', async ({ roomId, song }) => {
-      try {
-        const room = await Room.findById(roomId);
-        if (!room?.isActive) return;
+    on('leave_room', async ({ roomId }) => leave(String(roomId || '')));
 
-        const exists = await QueueItem.exists({ roomId, spotifyTrackId: song.spotifyTrackId });
-        if (exists) {
-          return socket.emit('error', { message: 'Song already in queue' });
-        }
+    on('add_song', async ({ roomId, song, trackData }) => rooms.addSong(roomId, user, song || trackData || {}));
+    on('vote', async ({ roomId, itemId, queueItemId, value }) => rooms.vote(roomId, itemId || queueItemId, user, value));
+    on('remove_song', async ({ roomId, itemId }) => rooms.removeSong(roomId, itemId, user));
+    on('play_next', async ({ roomId }) => rooms.playNext(roomId, user));
+    on('skip_song', async ({ roomId }) => rooms.playNext(roomId, user, { skipped: true }));
+    on('clear_queue', async ({ roomId }) => rooms.clearQueue(roomId, user));
+    on('kick_member', async ({ roomId, userId: target }) => rooms.kickMember(roomId, user, target));
 
-        const item = await QueueItem.create({
-          roomId,
-          addedBy: userId,
-          spotifyTrackId: song.spotifyTrackId,
-          title: song.title,
-          artist: song.artist,
-          albumArt: song.albumArt,
-          durationMs: song.durationMs,
-        });
-        await item.populate('addedBy', 'displayName avatarUrl');
-
-        io.to(roomId).emit('song_added', formatItem(item, userId));
-
-        // Emit full sorted queue so all clients stay in sync
-        const queue = await getSortedQueue(roomId);
-        io.to(roomId).emit('queue_reordered', queue.map(i => formatItem(i, userId)));
-      } catch (err) {
-        socket.emit('error', { message: err.message });
+    socket.on('disconnect', async () => {
+      for (const roomId of socket.data.rooms) {
+        await leave(roomId).catch((err) => console.error('presence cleanup failed:', err.message));
       }
     });
 
-    // --- vote ---
-    socket.on('vote', async ({ roomId, itemId, value }) => {
-      try {
-        if (![1, -1].includes(value)) return;
-
-        const item = await QueueItem.findOne({ _id: itemId, roomId });
-        if (!item) return;
-
-        const existingIdx = item.votes.findIndex(v => v.userId.toString() === userId.toString());
-        if (existingIdx !== -1) {
-          if (item.votes[existingIdx].value === value) {
-            item.votes.splice(existingIdx, 1); // toggle off
-          } else {
-            item.votes[existingIdx].value = value;
-          }
-        } else {
-          item.votes.push({ userId, value });
-        }
-
-        item.voteCount = item.votes.reduce((s, v) => s + v.value, 0);
-        await item.save();
-
-        // Broadcast full reordered queue to everyone in room
-        const queue = await getSortedQueue(roomId);
-        io.to(roomId).emit('queue_reordered', queue.map(i => formatItem(i, userId)));
-      } catch (err) {
-        socket.emit('error', { message: err.message });
+    async function leave(roomId) {
+      if (!socket.data.rooms.has(roomId)) return;
+      socket.data.rooms.delete(roomId);
+      socket.leave(roomId);
+      const gone = await presence.removeConnection(roomId, userId);
+      if (gone) {
+        io.to(roomId).emit('member_left', { userId });
+        io.to(roomId).emit('members_updated', await presence.getMembers(roomId));
       }
-    });
-
-    // --- remove_song (owner or adder) ---
-    socket.on('remove_song', async ({ roomId, itemId }) => {
-      try {
-        const [item, room] = await Promise.all([
-          QueueItem.findOne({ _id: itemId, roomId }),
-          Room.findById(roomId),
-        ]);
-        if (!item || !room) return;
-
-        const isOwner = room.ownerId.toString() === userId.toString();
-        const isAdder = item.addedBy.toString() === userId.toString();
-        if (!isOwner && !isAdder) return;
-
-        await item.deleteOne();
-
-        const queue = await getSortedQueue(roomId);
-        io.to(roomId).emit('song_removed', { itemId });
-        io.to(roomId).emit('queue_reordered', queue.map(i => formatItem(i, userId)));
-      } catch (err) {
-        socket.emit('error', { message: err.message });
-      }
-    });
-
-    // --- leave_room ---
-    socket.on('leave_room', ({ roomId }) => {
-      cleanupMember(socket, roomId, io);
-    });
-
-    // --- disconnect ---
-    socket.on('disconnect', () => {
-      console.log(`❌ Socket disconnected: ${socket.id}`);
-      for (const [roomId] of roomMembers) {
-        if (roomMembers.get(roomId)?.has(socket.id)) {
-          cleanupMember(socket, roomId, io);
-          break;
-        }
-      }
-    });
+    }
   });
-}
-
-function cleanupMember(socket, roomId, io) {
-  const members = roomMembers.get(roomId);
-  if (!members) return;
-  const member = members.get(socket.id);
-  members.delete(socket.id);
-  if (members.size === 0) roomMembers.delete(roomId);
-  socket.leave(roomId);
-  if (member) {
-    io.to(roomId).emit('member_left', { userId: member.userId });
-    io.to(roomId).emit('members_updated', getMembers(roomId));
-  }
 }
 
 module.exports = { initSocket };
