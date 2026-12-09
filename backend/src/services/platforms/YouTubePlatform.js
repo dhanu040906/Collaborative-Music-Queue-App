@@ -9,6 +9,11 @@
 
 const { google } = require('googleapis');
 const User       = require('../../models/User');
+const config     = require('../../config');
+const { HttpError } = require('../../utils/httpError');
+
+const isQuotaError = (err) =>
+  (err.errors || err.response?.data?.error?.errors || []).some((e) => ['quotaExceeded', 'dailyLimitExceeded'].includes(e.reason));
 
 const youtube = google.youtube('v3');
 
@@ -16,9 +21,9 @@ const youtube = google.youtube('v3');
 
 function makeOAuth2Client() {
   return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    process.env.GOOGLE_REDIRECT_URI
+    config.google.clientId,
+    config.google.clientSecret,
+    config.google.redirectUri
   );
 }
 
@@ -145,7 +150,12 @@ async function searchTrack(user, title, artist) {
       artist:          item.snippet.channelTitle,
       url:             `https://www.youtube.com/watch?v=${item.id.videoId}`,
     };
-  } catch {
+  } catch (err) {
+    // Out of daily quota: stop the whole transfer with a clear message instead of
+    // reporting every remaining song as "not found".
+    if (isQuotaError(err)) {
+      throw new HttpError(429, 'YouTube daily API quota used up (about 65 songs/day). Try again tomorrow.', 'YOUTUBE_QUOTA');
+    }
     return null;
   }
 }
