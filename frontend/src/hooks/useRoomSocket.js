@@ -12,6 +12,7 @@ export function useRoomSocket(roomId, handlers = {}) {
   const { socket } = useSocket();
   const { user } = useAuth();
   const [queue, setRawQueue] = useState([]);
+  const [playedQueue, setPlayedQueue] = useState([]);
   const [members, setMembers] = useState([]);
   const [nowPlaying, setNowPlaying] = useState(null);
   const [playback, setPlayback] = useState({ isPlaying: false, positionMs: 0, startedAt: null });
@@ -34,12 +35,14 @@ export function useRoomSocket(roomId, handlers = {}) {
     const listeners = {
       room_state:      (s) => {
         setQueue(s.queue);
+        setPlayedQueue(s.playedQueue || []);
         setMembers(s.members || []);
         setNowPlaying(s.nowPlaying || null);
         setPlayback(s.playback || { isPlaying: false, positionMs: 0, startedAt: null });
         setReady(true);
       },
       queue_reordered: (q) => setQueue(q),
+      played_queue_updated: (items) => setPlayedQueue(items || []),
       members_updated: (m) => setMembers(m),
       now_playing:     (item) => setNowPlaying(item),
       playback_state:  (state) => setPlayback(state || { isPlaying: false, positionMs: 0, startedAt: null }),
@@ -65,7 +68,7 @@ export function useRoomSocket(roomId, handlers = {}) {
   }), [socket, roomId]);
 
   return {
-    queue, members, nowPlaying, playback, ready,
+    queue, playedQueue, members, nowPlaying, playback, ready,
     addSong:    (song) => emit('add_song', { song }),
     vote:       (itemId, value) => emit('vote', { itemId, value }),
     removeSong: (itemId) => emit('remove_song', { itemId }),

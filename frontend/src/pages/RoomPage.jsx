@@ -64,7 +64,7 @@ export default function RoomPage() {
     onKicked:     () => { toast.error('You were removed from this room'); navigate('/'); },
     onRoomClosed: () => { toast('The owner closed this room', { icon: '🚪' }); navigate('/'); },
   });
-  const { queue, members, nowPlaying, playback } = live;
+  const { queue, playedQueue, members, nowPlaying, playback } = live;
   const isOwner = !!room?.isOwner;
 
   // Run an action, show errors as toasts, block double clicks
@@ -165,13 +165,13 @@ export default function RoomPage() {
       <div className="room-grid" style={{ flex: 1, display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 300px', gap: 20, maxWidth: 1200, width: '100%', margin: '0 auto', padding: '24px 20px', alignItems: 'start' }}>
 
         {/* LEFT: Search + Queue */}
-        <div style={{ minWidth: 0 }}>
-          <div className="glass" style={{ padding: 20, marginBottom: 20, position: 'relative', zIndex: 2 }}>
+        <div className="room-left" style={{ minWidth: 0 }}>
+          <div className="glass room-search-card" style={{ padding: 20, marginBottom: 20, position: 'relative', zIndex: 2 }}>
             <h2 style={{ margin: '0 0 14px', fontSize: '1rem', fontWeight: 700, color: 'var(--text-muted)' }}>🔍 Add a Song</h2>
             <SongSearch onAdd={(track) => act(() => live.addSong(track), `"${track.title}" added to queue 🎵`)} />
           </div>
 
-          <div className="glass" style={{ padding: 20, position: 'relative', zIndex: 1 }}>
+          <div className="glass room-queue-card" style={{ padding: 20, position: 'relative', zIndex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, gap: 8, flexWrap: 'wrap' }}>
               <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
                 🎵 Queue <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85rem' }}>({queue.length} songs)</span>
@@ -182,6 +182,7 @@ export default function RoomPage() {
             </div>
             <QueueList
               queue={queue}
+              playedQueue={playedQueue}
               onVote={(itemId, value) => act(() => live.vote(itemId, value))}
               onRemove={(itemId) => act(() => live.removeSong(itemId), 'Song removed')}
               isOwner={isOwner}
@@ -191,7 +192,7 @@ export default function RoomPage() {
 
         {/* RIGHT: Now Playing, members, owner tools */}
         <div className="room-side" style={{ display: 'flex', flexDirection: 'column', gap: 16, position: 'sticky', top: 80 }}>
-          <div className="glass" style={{ padding: 20 }}>
+          <div className="glass room-now-playing" style={{ padding: 20 }}>
             <NowPlaying
               song={nowPlaying}
               upNext={queue[0]}
@@ -204,8 +205,7 @@ export default function RoomPage() {
             />
           </div>
 
-          <div className="glass" style={{ padding: 20 }}>
-            <h3 style={{ margin: '0 0 4px', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-muted)' }}>👥 Members</h3>
+          <div className="glass room-members-card" style={{ padding: 20 }}>
             <MemberList
               members={members}
               ownerId={room?.ownerId}
@@ -217,7 +217,7 @@ export default function RoomPage() {
           </div>
 
           {isOwner && (
-            <div className="glass" style={{ padding: 20 }}>
+            <div className="glass room-owner-controls" style={{ padding: 20 }}>
               <OwnerControls
                 busy={busy}
                 hasNowPlaying={!!nowPlaying}
@@ -229,7 +229,7 @@ export default function RoomPage() {
             </div>
           )}
 
-          <div className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="glass room-actions" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <button id="btn-export" className="btn-ghost" onClick={() => exportMutation.mutate()} disabled={exportMutation.isPending}>
               {exportMutation.isPending ? <><span className="spin">⟳</span> Exporting…</> : '💾 Export to Spotify'}
             </button>
@@ -239,7 +239,7 @@ export default function RoomPage() {
             {showStats && <div style={{ marginTop: 8 }}><RoomAnalytics roomId={room.id} /></div>}
           </div>
 
-          <div className="glass" style={{ padding: 16, textAlign: 'center' }}>
+          <div className="glass room-invite" style={{ padding: 16, textAlign: 'center' }}>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Invite Friends</div>
             <div
               id="join-code-copy"
@@ -256,7 +256,14 @@ export default function RoomPage() {
       <style>{`
         @media (max-width: 820px) {
           .room-grid { grid-template-columns: minmax(0,1fr) !important; padding: 16px !important; }
-          .room-side { position: static !important; }
+          .room-left, .room-side { display: contents !important; }
+          .room-search-card { grid-row: 1; margin-bottom: 0 !important; }
+          .room-now-playing { grid-row: 2; }
+          .room-members-card { grid-row: 3; }
+          .room-owner-controls { grid-row: 4; }
+          .room-actions { grid-row: 5; }
+          .room-invite { grid-row: 6; }
+          .room-queue-card { grid-row: 7; }
         }
       `}</style>
     </div>

@@ -70,6 +70,7 @@ function formatItem(item, viewerId) {
     votes,
     myVote: viewerId ? (votes.find((v) => sameId(v.userId, viewerId))?.value ?? 0) : undefined,
     status: item.status,
+    completedAt: item.status === 'played' ? item.updatedAt : undefined,
     addedBy: {
       id: item.addedBy?._id || item.addedBy,
       displayName: item.addedBy?.displayName,
@@ -111,6 +112,13 @@ async function getQueue(roomId, viewerId) {
   return items.map((i) => formatItem(i, viewerId));
 }
 
+async function getPlayedQueue(roomId, viewerId) {
+  const items = await QueueItem.find({ roomId, status: 'played' })
+    .populate('addedBy', USER_FIELDS)
+    .sort({ updatedAt: -1 });
+  return items.map((item) => formatItem(item, viewerId));
+}
+
 async function getNowPlaying(room, viewerId) {
   if (!room.nowPlayingId) return null;
   const item = await QueueItem.findById(room.nowPlayingId).populate('addedBy', USER_FIELDS);
@@ -120,11 +128,11 @@ async function getNowPlaying(room, viewerId) {
 async function getRoomState(roomId, viewerId) {
   const room = await loadRoom(roomId);
   assertMember(room, viewerId);
-  const [queue, nowPlaying, members] = await Promise.all([
-    getQueue(roomId, viewerId), getNowPlaying(room, viewerId), presence.getMembers(String(roomId)),
+  const [queue, playedQueue, nowPlaying, members] = await Promise.all([
+    getQueue(roomId, viewerId), getPlayedQueue(roomId, viewerId), getNowPlaying(room, viewerId), presence.getMembers(String(roomId)),
   ]);
   return {
-    room: formatRoom(room, viewerId), queue, nowPlaying, members,
+    room: formatRoom(room, viewerId), queue, playedQueue, nowPlaying, members,
     playback: {
       isPlaying: Boolean(room.playbackIsPlaying),
       positionMs: room.playbackPositionMs || 0,
@@ -134,7 +142,9 @@ async function getRoomState(roomId, viewerId) {
 }
 
 async function broadcastQueue(roomId) {
-  realtime.toRoom(roomId, 'queue_reordered', await getQueue(roomId));
+  const [queue, playedQueue] = await Promise.all([getQueue(roomId), getPlayedQueue(roomId)]);
+  realtime.toRoom(roomId, 'queue_reordered', queue);
+  realtime.toRoom(roomId, 'played_queue_updated', playedQueue);
 }
 
 // ─── Rooms ────────────────────────────────────────────────────────────────────
@@ -452,6 +462,6 @@ async function exportToSpotify(roomId, user, name) {
 
 module.exports = {
   formatItem, formatRoom, loadRoom, assertMember, isOwner,
-  getQueue, getRoomState, createRoom, getRoomByCode, getRoomById, joinRoom, deleteRoom, getUserRooms,
+  getQueue, getPlayedQueue, getRoomState, createRoom, getRoomByCode, getRoomById, joinRoom, deleteRoom, getUserRooms,
   addSong, vote, removeSong, clearQueue, playNext, controlPlayback, kickMember, getAnalytics, exportToSpotify,
 };
