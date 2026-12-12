@@ -8,7 +8,7 @@ function roomPositionMs(playback) {
   return base + (Number.isFinite(startedAt) ? Math.max(0, Date.now() - startedAt) : 0);
 }
 
-export default function RoomAudioPlayer({ song, playback, isOwner, onControl, onEnded }) {
+export default function RoomAudioPlayer({ song, playback, isOwner, onControl, onEnded, onNext, hasNext, busy }) {
   const audioRef = useRef(null);
   const playbackRef = useRef(playback);
   const enabledRef = useRef(false);
@@ -115,16 +115,21 @@ export default function RoomAudioPlayer({ song, playback, isOwner, onControl, on
         onDurationChange={onMetadata}
         onEnded={() => { if (isOwner) onEnded(); }}
       />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 8, minWidth: 0 }}>
         {isOwner && soundEnabled ? (
-          <button className="btn-primary" onClick={togglePlayback} style={{ minWidth: 88 }}>
+          <button className="btn-primary" onClick={togglePlayback} style={{ flex: 1, minWidth: 0, padding: '10px 8px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
             {playback?.isPlaying ? '⏸ Pause' : '▶ Play'}
           </button>
         ) : (
-          <button className="btn-primary" onClick={enableSound} style={{ minWidth: 112 }}>
+          <button className="btn-primary" onClick={enableSound} style={{ flex: 1, minWidth: 0, padding: '10px 8px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
             {soundEnabled ? '🔊 Sound on' : '🔊 Enable sound'}
           </button>
         )}
+        <button className="btn-ghost" onClick={onNext} disabled={busy || !hasNext} style={{ flex: 1, minWidth: 0, padding: '10px 8px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+          ⏭ {hasNext ? 'Next song' : 'Queue finished'}
+        </button>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
         <input
           aria-label="Seek through current song"
           type="range"

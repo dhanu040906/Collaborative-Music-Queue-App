@@ -316,7 +316,8 @@ async function clearQueue(roomId, user) {
  */
 async function playNext(roomId, user, { skipped = false } = {}) {
   const room = await loadRoom(roomId);
-  assertOwner(room, user._id);
+  if (skipped) assertOwner(room, user._id);
+  else assertMember(room, user._id);
   if (room.nowPlayingId) {
     await QueueItem.updateOne({ _id: room.nowPlayingId }, { status: skipped ? 'skipped' : 'played' });
   }

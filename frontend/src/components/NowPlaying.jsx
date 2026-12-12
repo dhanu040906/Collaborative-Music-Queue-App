@@ -10,7 +10,7 @@ export default function NowPlaying({ song, upNext, isOwner, onNext, busy, playba
         {upNext && (
           <div style={{ marginTop: 6 }}>Up next: <strong style={{ color: 'var(--text-muted)' }}>{upNext.title}</strong></div>
         )}
-        {isOwner && upNext && (
+        {upNext && (
           <button id="btn-start-playing" className="btn-primary" onClick={onNext} disabled={busy} style={{ marginTop: 14, width: '100%' }}>
             ▶ Start with the top song
           </button>
@@ -46,6 +46,9 @@ export default function NowPlaying({ song, upNext, isOwner, onNext, busy, playba
           isOwner={isOwner}
           onControl={onPlaybackControl}
           onEnded={onEnded}
+          onNext={onNext}
+          hasNext={!!upNext}
+          busy={busy}
         />
       ) : (
         <div style={{ marginTop: 12, color: 'var(--text-faint)', fontSize: '0.75rem' }}>
@@ -57,7 +60,7 @@ export default function NowPlaying({ song, upNext, isOwner, onNext, busy, playba
           Up next: <strong>{upNext.title}</strong>
         </div>
       )}
-      {isOwner && (
+      {isOwner && !(song.source === 'local' && song.audioUrl) && (
         <button id="btn-next-song" className="btn-primary" onClick={onNext} disabled={busy} style={{ marginTop: 14, width: '100%' }}>
           ⏭ {upNext ? 'Next song' : 'Finish song'}
         </button>
