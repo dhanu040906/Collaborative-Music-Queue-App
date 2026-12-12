@@ -27,6 +27,7 @@ module.exports = {
 
   addSong: z.object({
     spotifyTrackId: z.string().min(1).max(64),
+    source: z.enum(['spotify', 'demo', 'local']).optional(),
     title: z.string().min(1).max(200),
     artist: z.string().min(1).max(200),
     albumArt: z.string().url().optional().or(z.literal('')),
@@ -34,6 +35,11 @@ module.exports = {
   }),
 
   vote: z.object({ value: z.union([z.literal(1), z.literal(-1)]) }),
+
+  playbackControl: z.object({
+    action: z.enum(['play', 'pause', 'seek']),
+    positionMs: z.number().int().nonnegative().max(24 * 60 * 60 * 1000).optional(),
+  }),
 
   exportRoom: z.object({ name: z.string().trim().min(1).max(100).optional() }),
 

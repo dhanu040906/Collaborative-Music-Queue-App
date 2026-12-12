@@ -10,6 +10,9 @@ const roomSchema = new mongoose.Schema({
   vibe:         { type: String, enum: VIBES, default: 'chill' },
   passwordHash: { type: String, default: null, select: false },   // null = open room
   nowPlayingId: { type: mongoose.Schema.Types.ObjectId, ref: 'QueueItem', default: null },
+  playbackIsPlaying: { type: Boolean, default: false },
+  playbackPositionMs: { type: Number, default: 0 },
+  playbackStartedAt: { type: Date, default: null },
   // Everyone who has ever joined (powers "room history" on the profile page)
   memberIds:    [{ type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true }],
   // Users the owner kicked; they can't rejoin

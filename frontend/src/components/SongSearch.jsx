@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { searchTracks } from '../api/spotify';
+import { searchLocalTracks } from '../api/localTracks';
 import toast from 'react-hot-toast';
 import { formatDuration, errorMessage } from '../utils/formatDuration';
 
@@ -17,7 +17,7 @@ export default function SongSearch({ onAdd }) {
     debounce.current = setTimeout(async () => {
       setLoading(true);
       try {
-        const data = await searchTracks(query);
+        const data = await searchLocalTracks(query);
         setResults(data);
         setOpen(true);
       } catch (err) { setResults([]); toast.error(errorMessage(err, 'Search failed'), { id: 'search-error' }); }
@@ -47,7 +47,7 @@ export default function SongSearch({ onAdd }) {
         <input
           id="song-search-input"
           className="input"
-          placeholder="Search songs to add…"
+          placeholder="Search your local audio files…"
           value={query}
           onChange={e => setQuery(e.target.value)}
           onFocus={() => results.length && setOpen(true)}
@@ -61,8 +61,9 @@ export default function SongSearch({ onAdd }) {
       {open && results.length > 0 && (
         <div className="glass" style={{
           position: 'absolute', top: 'calc(100% + 8px)', left: 0, right: 0,
-          zIndex: 100, maxHeight: 360, overflowY: 'auto', borderRadius: 14,
-          boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
+          zIndex: 100, maxHeight: 'min(420px, 55vh)', overflowY: 'auto', borderRadius: 14,
+          background: '#11111b', border: '1px solid rgba(255,255,255,0.16)',
+          boxShadow: '0 20px 60px rgba(0,0,0,0.72)',
         }}>
           {results.map((track, i) => (
             <div
@@ -70,21 +71,25 @@ export default function SongSearch({ onAdd }) {
               id={`search-result-${i}`}
               onClick={() => handleAdd(track)}
               style={{
-                display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px',
+                display: 'flex', alignItems: 'center', gap: 12, minHeight: 68, padding: '10px 14px',
                 cursor: 'pointer', transition: 'background 0.15s', borderBottom: i < results.length - 1 ? '1px solid var(--border)' : 'none',
               }}
               onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.06)'}
               onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
             >
-              <img
-                src={track.albumArt}
-                alt=""
-                style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
-                onError={e => { e.target.src = ''; e.target.style.background = '#333'; }}
-              />
+              {track.albumArt ? (
+                <img
+                  src={track.albumArt}
+                  alt=""
+                  style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+                  onError={e => { e.target.src = ''; e.target.style.background = '#333'; }}
+                />
+              ) : (
+                <div aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 8, flexShrink: 0, display: 'grid', placeItems: 'center', background: 'var(--accent-dim)' }}>🎵</div>
+              )}
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: '0.875rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.title}</div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.artist}</div>
+                <div style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{track.title}</div>
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Local file · {track.artist}</div>
               </div>
               <div style={{ color: 'var(--text-faint)', fontSize: '0.75rem', flexShrink: 0 }}>{formatDuration(track.durationMs)}</div>
               <div style={{ color: 'var(--accent)', fontSize: '1.1rem', flexShrink: 0 }}>＋</div>

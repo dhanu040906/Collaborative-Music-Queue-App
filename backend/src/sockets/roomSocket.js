@@ -72,6 +72,7 @@ function initSocket(io) {
     on('vote', async ({ roomId, itemId, queueItemId, value }) => rooms.vote(roomId, itemId || queueItemId, user, value));
     on('remove_song', async ({ roomId, itemId }) => rooms.removeSong(roomId, itemId, user));
     on('play_next', async ({ roomId }) => rooms.playNext(roomId, user));
+    on('playback_control', async ({ roomId, action, positionMs }) => rooms.controlPlayback(roomId, user, { action, positionMs }));
     on('skip_song', async ({ roomId }) => rooms.playNext(roomId, user, { skipped: true }));
     on('clear_queue', async ({ roomId }) => rooms.clearQueue(roomId, user));
     on('kick_member', async ({ roomId, userId: target }) => rooms.kickMember(roomId, user, target));

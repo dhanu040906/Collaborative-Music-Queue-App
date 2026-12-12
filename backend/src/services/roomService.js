@@ -13,6 +13,7 @@ const QueueItem = require('../models/QueueItem');
 const presence = require('./presence');
 const realtime = require('./realtime');
 const spotify = require('./spotifyService');
+const localTracks = require('./localTracks');
 const { badRequest, forbidden, notFound, conflict } = require('../utils/httpError');
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I confusion
@@ -63,6 +64,8 @@ function formatItem(item, viewerId) {
     artist: item.artist,
     albumArt: item.albumArt,
     durationMs: item.durationMs,
+    source: item.source || (String(item.spotifyTrackId || '').startsWith('mock_') ? 'demo' : 'spotify'),
+    audioUrl: item.audioUrl || '',
     voteCount: item.voteCount,
     votes,
     myVote: viewerId ? (votes.find((v) => sameId(v.userId, viewerId))?.value ?? 0) : undefined,
@@ -120,7 +123,14 @@ async function getRoomState(roomId, viewerId) {
   const [queue, nowPlaying, members] = await Promise.all([
     getQueue(roomId, viewerId), getNowPlaying(room, viewerId), presence.getMembers(String(roomId)),
   ]);
-  return { room: formatRoom(room, viewerId), queue, nowPlaying, members };
+  return {
+    room: formatRoom(room, viewerId), queue, nowPlaying, members,
+    playback: {
+      isPlaying: Boolean(room.playbackIsPlaying),
+      positionMs: room.playbackPositionMs || 0,
+      startedAt: room.playbackStartedAt || null,
+    },
+  };
 }
 
 async function broadcastQueue(roomId) {
@@ -175,7 +185,13 @@ async function joinRoom(roomId, user, password) {
 async function deleteRoom(roomId, user) {
   const room = await loadRoom(roomId);
   assertOwner(room, user._id);
-  await Room.updateOne({ _id: room._id }, { isActive: false, nowPlayingId: null });
+  await Room.updateOne({ _id: room._id }, {
+    isActive: false,
+    nowPlayingId: null,
+    playbackIsPlaying: false,
+    playbackPositionMs: 0,
+    playbackStartedAt: null,
+  });
   await QueueItem.deleteMany({ roomId: room._id, status: 'queued' });
   realtime.toRoom(room._id, 'room_closed', { roomId: room._id });
   realtime.closeRoom(room._id);
@@ -195,12 +211,22 @@ async function getUserRooms(userId) {
 async function addSong(roomId, user, song) {
   const room = await loadRoom(roomId);
   assertMember(room, user._id);
+  const requestedId = String(song.spotifyTrackId || '');
+  const source = song.source || (requestedId.startsWith('mock_') ? 'demo' : 'spotify');
+  let track = { ...song, source };
+  if (source === 'local') {
+    track = await localTracks.findById(requestedId);
+    if (!track) throw badRequest('That local audio file is no longer available', 'LOCAL_TRACK_NOT_FOUND');
+  }
   let item;
   try {
     item = await QueueItem.create({
       roomId: room._id, addedBy: user._id,
-      spotifyTrackId: song.spotifyTrackId, title: song.title, artist: song.artist,
-      albumArt: song.albumArt || '', durationMs: song.durationMs || 0,
+      source: track.source,
+      spotifyTrackId: track.spotifyTrackId,
+      audioUrl: track.audioUrl || '',
+      title: track.title, artist: track.artist,
+      albumArt: track.albumArt || '', durationMs: track.durationMs || 0,
     });
   } catch (err) {
     if (err.code === 11000) throw conflict('That song is already in this room', 'DUPLICATE_SONG');
@@ -266,8 +292,11 @@ async function removeSong(roomId, itemId, user) {
   await item.deleteOne();
   realtime.toRoom(room._id, 'song_removed', { itemId });
   if (sameId(room.nowPlayingId, itemId)) {
-    await Room.updateOne({ _id: room._id }, { nowPlayingId: null });
+    await Room.updateOne({ _id: room._id }, {
+      nowPlayingId: null, playbackIsPlaying: false, playbackPositionMs: 0, playbackStartedAt: null,
+    });
     realtime.toRoom(room._id, 'now_playing', null);
+    realtime.toRoom(room._id, 'playback_state', { isPlaying: false, positionMs: 0, startedAt: null });
   }
   await broadcastQueue(room._id);
 }
@@ -281,9 +310,8 @@ async function clearQueue(roomId, user) {
 }
 
 /**
- * Advance "now playing" to the top-voted queued song.
- * The app doesn't stream audio; this is a shared marker the host moves along
- * while playing music in their own Spotify app.
+ * Advance "now playing" to the top-voted queued song. Local tracks begin
+ * playback in each room member's browser after that member enables sound.
  * @param {boolean} skipped mark the current song as skipped rather than played
  */
 async function playNext(roomId, user, { skipped = false } = {}) {
@@ -297,11 +325,59 @@ async function playNext(roomId, user, { skipped = false } = {}) {
     { status: 'playing' },
     { sort: { voteCount: -1, createdAt: 1 }, returnDocument: 'after' },
   ).populate('addedBy', USER_FIELDS);
-  await Room.updateOne({ _id: room._id }, { nowPlayingId: next?._id || null });
+  const isPlaying = next?.source === 'local' && Boolean(next.audioUrl);
+  const startedAt = isPlaying ? new Date() : null;
+  await Room.updateOne({ _id: room._id }, {
+    nowPlayingId: next?._id || null,
+    playbackIsPlaying: isPlaying,
+    playbackPositionMs: 0,
+    playbackStartedAt: startedAt,
+  });
   const nowPlaying = next ? formatItem(next) : null;
   realtime.toRoom(room._id, 'now_playing', nowPlaying);
+  realtime.toRoom(room._id, 'playback_state', { isPlaying, positionMs: 0, startedAt });
   await broadcastQueue(room._id);
   return nowPlaying;
+}
+
+async function controlPlayback(roomId, user, { action, positionMs }) {
+  const room = await loadRoom(roomId);
+  assertOwner(room, user._id);
+  if (!room.nowPlayingId) throw badRequest('Start a local song before using playback controls', 'NO_SONG_PLAYING');
+
+  const current = await QueueItem.findById(room.nowPlayingId).select('source audioUrl durationMs');
+  if (!current || current.source !== 'local' || !current.audioUrl) {
+    throw badRequest('Playback controls are available for local audio tracks', 'NOT_LOCAL_AUDIO');
+  }
+
+  const now = new Date();
+  const previousPosition = room.playbackPositionMs || 0;
+  const runningPosition = room.playbackIsPlaying && room.playbackStartedAt
+    ? previousPosition + Math.max(0, now.getTime() - new Date(room.playbackStartedAt).getTime())
+    : previousPosition;
+  let nextPosition = Number.isFinite(positionMs) ? Math.max(0, Math.floor(positionMs)) : runningPosition;
+  if (current.durationMs > 0) nextPosition = Math.min(nextPosition, current.durationMs);
+
+  let isPlaying = Boolean(room.playbackIsPlaying);
+  let startedAt = room.playbackStartedAt || null;
+  if (action === 'play') {
+    isPlaying = true;
+    startedAt = now;
+  } else if (action === 'pause') {
+    isPlaying = false;
+    startedAt = null;
+  } else if (action === 'seek') {
+    startedAt = isPlaying ? now : null;
+  }
+
+  await Room.updateOne({ _id: room._id }, {
+    playbackIsPlaying: isPlaying,
+    playbackPositionMs: nextPosition,
+    playbackStartedAt: startedAt,
+  });
+  const playback = { isPlaying, positionMs: nextPosition, startedAt };
+  realtime.toRoom(room._id, 'playback_state', playback);
+  return playback;
 }
 
 async function kickMember(roomId, user, targetUserId) {
@@ -339,7 +415,10 @@ async function getAnalytics(roomId, viewerId) {
     .map((c) => ({ ...c, score: c.songsAdded * 2 + c.votesCast }))
     .sort((a, b) => b.score - a.score);
 
-  const genres = await spotify.getGenreCounts(items.map((i) => i.spotifyTrackId));
+  const spotifyIds = items
+    .filter((item) => item.source !== 'local' && !String(item.spotifyTrackId).startsWith('mock_'))
+    .map((item) => item.spotifyTrackId);
+  const genres = await spotify.getGenreCounts(spotifyIds);
 
   return {
     totalSongs: items.length,
@@ -357,7 +436,7 @@ async function exportToSpotify(roomId, user, name) {
   assertMember(room, user._id);
   const items = await QueueItem.find({ roomId: room._id, status: { $in: ['playing', 'played', 'queued'] } })
     .sort({ status: 1, voteCount: -1, createdAt: 1 });
-  const real = items.filter((i) => !i.spotifyTrackId.startsWith('mock_'));
+  const real = items.filter((i) => i.source !== 'local' && !i.spotifyTrackId.startsWith('mock_'));
   if (!real.length) throw badRequest('No Spotify songs to export (demo songs from the mock library can\'t be exported)', 'NOTHING_TO_EXPORT');
 
   const playlist = await spotify.createPlaylist(user, name || `${room.name} · MusicCollab`, `Exported from MusicCollab room ${room.joinCode}`);
@@ -373,5 +452,5 @@ async function exportToSpotify(roomId, user, name) {
 module.exports = {
   formatItem, formatRoom, loadRoom, assertMember, isOwner,
   getQueue, getRoomState, createRoom, getRoomByCode, getRoomById, joinRoom, deleteRoom, getUserRooms,
-  addSong, vote, removeSong, clearQueue, playNext, kickMember, getAnalytics, exportToSpotify,
+  addSong, vote, removeSong, clearQueue, playNext, controlPlayback, kickMember, getAnalytics, exportToSpotify,
 };

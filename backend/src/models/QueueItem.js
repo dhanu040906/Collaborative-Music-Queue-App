@@ -11,7 +11,9 @@ const STATUSES = ['queued', 'playing', 'played', 'skipped'];
 const queueItemSchema = new mongoose.Schema({
   roomId:         { type: mongoose.Schema.Types.ObjectId, ref: 'Room', required: true, index: true },
   addedBy:        { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  source:         { type: String, enum: ['spotify', 'demo', 'local'], default: 'spotify' },
   spotifyTrackId: { type: String, required: true },
+  audioUrl:       { type: String, default: '' },
   title:          { type: String, required: true },
   artist:         { type: String, required: true },
   albumArt:       { type: String, default: '' },

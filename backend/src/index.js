@@ -17,6 +17,7 @@ const queueRouter    = require('./routes/queue');
 const spotifyRouter  = require('./routes/spotify');
 const transferRouter = require('./routes/transfer');
 const usersRouter    = require('./routes/users');
+const localTracksRouter = require('./routes/localTracks');
 const errorHandler   = require('./middleware/errorHandler');
 const { initSocket } = require('./sockets/roomSocket');
 
@@ -45,6 +46,7 @@ app.use('/api/rooms',     queueRouter);
 app.use('/api/spotify',   spotifyRouter);
 app.use('/api/transfer',  transferRouter);
 app.use('/api/users',     usersRouter);
+app.use('/api/local-tracks', localTracksRouter);
 
 // --- 404 + Global Error Handler ---
 app.use((req, res) => res.status(404).json({ error: `No route ${req.method} ${req.path}`, code: 'NOT_FOUND' }));

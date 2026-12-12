@@ -14,6 +14,7 @@ export function useRoomSocket(roomId, handlers = {}) {
   const [queue, setRawQueue] = useState([]);
   const [members, setMembers] = useState([]);
   const [nowPlaying, setNowPlaying] = useState(null);
+  const [playback, setPlayback] = useState({ isPlaying: false, positionMs: 0, startedAt: null });
   const [ready, setReady] = useState(false);
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
@@ -31,10 +32,17 @@ export function useRoomSocket(roomId, handlers = {}) {
 
     const join = () => socket.emit('join_room', { roomId });
     const listeners = {
-      room_state:      (s) => { setQueue(s.queue); setMembers(s.members || []); setNowPlaying(s.nowPlaying || null); setReady(true); },
+      room_state:      (s) => {
+        setQueue(s.queue);
+        setMembers(s.members || []);
+        setNowPlaying(s.nowPlaying || null);
+        setPlayback(s.playback || { isPlaying: false, positionMs: 0, startedAt: null });
+        setReady(true);
+      },
       queue_reordered: (q) => setQueue(q),
       members_updated: (m) => setMembers(m),
       now_playing:     (item) => setNowPlaying(item),
+      playback_state:  (state) => setPlayback(state || { isPlaying: false, positionMs: 0, startedAt: null }),
       kicked:          (p) => handlersRef.current.onKicked?.(p),
       room_closed:     (p) => handlersRef.current.onRoomClosed?.(p),
       error:           (e) => handlersRef.current.onError?.(e),
@@ -57,11 +65,12 @@ export function useRoomSocket(roomId, handlers = {}) {
   }), [socket, roomId]);
 
   return {
-    queue, members, nowPlaying, ready,
+    queue, members, nowPlaying, playback, ready,
     addSong:    (song) => emit('add_song', { song }),
     vote:       (itemId, value) => emit('vote', { itemId, value }),
     removeSong: (itemId) => emit('remove_song', { itemId }),
     playNext:   () => emit('play_next'),
+    controlPlayback: (action, positionMs) => emit('playback_control', { action, positionMs }),
     skip:       () => emit('skip_song'),
     clearQueue: () => emit('clear_queue'),
     kick:       (targetId) => emit('kick_member', { userId: targetId }),

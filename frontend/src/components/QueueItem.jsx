@@ -31,13 +31,13 @@ export default function QueueItem({ item, onVote, onRemove, isOwner, rank }) {
       </div>
 
       {/* Album Art */}
-      <div style={{ position: 'relative', flexShrink: 0 }}>
-        <img
+      <div style={{ position: 'relative', flexShrink: 0, width: 52, height: 52, borderRadius: 10, display: 'grid', placeItems: 'center', background: '#1a1a2e' }}>
+        {item.albumArt ? <img
           src={item.albumArt}
           alt=""
-          style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover', display: 'block', background: '#1a1a2e' }}
+          style={{ width: 52, height: 52, borderRadius: 10, objectFit: 'cover', display: 'block' }}
           onError={e => { e.target.style.display = 'none'; }}
-        />
+        /> : '🎵'}
       </div>
 
       {/* Song Info */}
@@ -52,7 +52,7 @@ export default function QueueItem({ item, onVote, onRemove, isOwner, rank }) {
           <div style={{ flex: 1, height: 3, background: 'var(--border)', borderRadius: 9, overflow: 'hidden' }}>
             <div style={{ height: '100%', width: `${voteBarWidth}%`, background: voteBarColor, borderRadius: 9, transition: 'width 0.4s ease' }} />
           </div>
-          <span style={{ fontSize: '0.7rem', color: 'var(--text-faint)', flexShrink: 0 }}>{formatDuration(item.durationMs)}</span>
+          <span style={{ fontSize: '0.7rem', color: 'var(--text-faint)', flexShrink: 0 }}>{item.durationMs ? formatDuration(item.durationMs) : item.source === 'local' ? 'Local file' : formatDuration(0)}</span>
         </div>
         <div style={{ fontSize: '0.7rem', color: 'var(--text-faint)', marginTop: 2 }}>
           Added by {item.addedBy?.displayName || 'Someone'}

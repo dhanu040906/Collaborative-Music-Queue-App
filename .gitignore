@@ -116,3 +116,6 @@ pnpm-lock.yaml
 .grunt
 .node_repl_history
 .yarn-integrity
+
+# Local-only audio files used for development. Do not publish this library.
+/frontend/public/audio/

@@ -2,19 +2,22 @@
 
 **A shared queue for your group’s next listening session.** Create a room, invite friends, add tracks, and vote together while the queue updates live.
 
-MusicCollab is a collaborative DJ booth built with React, Express, MongoDB, and Socket.IO. It coordinates the queue while playback stays in each listener’s music app.
+MusicCollab is a collaborative DJ booth built with React, Express, MongoDB, and Socket.IO. Room members can search audio files served from `frontend/public/audio`; the room host controls shared playback while each listener hears the file in their own browser.
 
 ## What you can do
 
 - Create public or password-protected rooms with a join code and vibe tag.
 - Join as a guest or sign in with email and password; connect Spotify when you want Spotify features.
-- Search tracks, add them to a room, and vote to move favorites up the queue.
+- Search local audio files, add them to a room, and vote to move favorites up the queue.
+- Play, pause, seek, and sync the current local song on the room page.
 - See queue changes, member presence, votes, and the host’s “now playing” selection update live.
 - Let room owners advance or skip tracks, clear the queue, remove members, or close a room.
 - Export a room queue to Spotify and view session analytics.
 - Transfer playlists between Spotify and YouTube when the corresponding integrations are configured.
 
-> **Demo mode:** The app works without Spotify credentials and uses a built-in sample track library. MusicCollab does not stream audio; the host plays music in their Spotify client.
+> **Local playback:** Put supported audio files (`.mp3`, `.wav`, `.ogg`, `.m4a`, `.aac`, or `.flac`) in `frontend/public/audio`. They appear in the room's song search; no Spotify or YouTube connection is needed. Each listener must click **Enable sound** once in their browser. Everyone must be able to access the frontend server that serves those files. For local testing, use the app on the same computer; the audio folder is ignored by Git, so those files are not uploaded with your code or available on a separate deployment automatically.
+
+> Spotify and YouTube integrations remain optional and are used only for their separate sign-in, transfer, and playlist features.
 
 ## Tech stack
 
@@ -77,7 +80,7 @@ For local OAuth, register these exact callback URLs in the provider dashboards:
 - Spotify: `http://localhost:3000/auth/spotify/callback`
 - Google: `http://localhost:3000/auth/youtube/callback`
 
-Without Spotify credentials, demo search remains available. YouTube transfer requires Google OAuth and YouTube Data API access.
+Without Spotify credentials, local audio search and room playback still work. YouTube transfer requires Google OAuth and YouTube Data API access.
 
 ## Useful commands
 

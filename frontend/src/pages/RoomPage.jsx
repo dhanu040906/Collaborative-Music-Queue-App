@@ -64,7 +64,7 @@ export default function RoomPage() {
     onKicked:     () => { toast.error('You were removed from this room'); navigate('/'); },
     onRoomClosed: () => { toast('The owner closed this room', { icon: '🚪' }); navigate('/'); },
   });
-  const { queue, members, nowPlaying } = live;
+  const { queue, members, nowPlaying, playback } = live;
   const isOwner = !!room?.isOwner;
 
   // Run an action, show errors as toasts, block double clicks
@@ -166,12 +166,12 @@ export default function RoomPage() {
 
         {/* LEFT: Search + Queue */}
         <div style={{ minWidth: 0 }}>
-          <div className="glass" style={{ padding: 20, marginBottom: 20 }}>
+          <div className="glass" style={{ padding: 20, marginBottom: 20, position: 'relative', zIndex: 2 }}>
             <h2 style={{ margin: '0 0 14px', fontSize: '1rem', fontWeight: 700, color: 'var(--text-muted)' }}>🔍 Add a Song</h2>
             <SongSearch onAdd={(track) => act(() => live.addSong(track), `"${track.title}" added to queue 🎵`)} />
           </div>
 
-          <div className="glass" style={{ padding: 20 }}>
+          <div className="glass" style={{ padding: 20, position: 'relative', zIndex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, gap: 8, flexWrap: 'wrap' }}>
               <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
                 🎵 Queue <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: '0.85rem' }}>({queue.length} songs)</span>
@@ -192,7 +192,16 @@ export default function RoomPage() {
         {/* RIGHT: Now Playing, members, owner tools */}
         <div className="room-side" style={{ display: 'flex', flexDirection: 'column', gap: 16, position: 'sticky', top: 80 }}>
           <div className="glass" style={{ padding: 20 }}>
-            <NowPlaying song={nowPlaying} upNext={queue[0]} isOwner={isOwner} busy={busy} onNext={() => act(live.playNext)} />
+            <NowPlaying
+              song={nowPlaying}
+              upNext={queue[0]}
+              isOwner={isOwner}
+              busy={busy}
+              playback={playback}
+              onNext={() => act(live.playNext)}
+              onPlaybackControl={(action, positionMs) => act(() => live.controlPlayback(action, positionMs))}
+              onEnded={() => act(live.playNext)}
+            />
           </div>
 
           <div className="glass" style={{ padding: 20 }}>
