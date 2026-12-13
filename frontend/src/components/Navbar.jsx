@@ -10,7 +10,7 @@ export default function Navbar({ room }) {
   const handleLogout = () => { logout(); navigate('/'); };
 
   return (
-    <header style={{
+    <header className="app-navbar" style={{
       position: 'sticky', top: 0, zIndex: 50,
       background: 'rgba(6,6,15,0.85)', backdropFilter: 'blur(16px)',
       borderBottom: '1px solid var(--border)', padding: '0 16px',
@@ -43,6 +43,20 @@ export default function Navbar({ room }) {
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
         {user && (
           <>
+            <Link
+              to="/create-room"
+              id="nav-create-room-link"
+              style={{
+                textDecoration: 'none', fontSize: '0.82rem', fontWeight: 600,
+                color: location.pathname === '/create-room' ? 'var(--accent)' : 'var(--text-muted)',
+                padding: '5px 12px', borderRadius: 999, border: '1px solid',
+                borderColor: location.pathname === '/create-room' ? 'var(--accent-dim)' : 'transparent',
+                background: location.pathname === '/create-room' ? 'var(--accent-dim)' : 'transparent',
+                display: 'flex', alignItems: 'center', gap: 5,
+              }}
+            >
+              ➕ <span className="nav-hide-sm">Create room</span>
+            </Link>
             {!user.isGuest && <Link
               to="/transfer"
               id="nav-transfer-link"

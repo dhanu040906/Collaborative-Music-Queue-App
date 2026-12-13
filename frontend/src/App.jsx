@@ -5,6 +5,7 @@ import CallbackPage from './pages/CallbackPage';
 
 // Heavier pages load on demand so the landing page opens fast.
 const RoomPage     = lazy(() => import('./pages/RoomPage'));
+const CreateRoomPage = lazy(() => import('./pages/CreateRoomPage'));
 const ProfilePage  = lazy(() => import('./pages/ProfilePage'));
 const TransferPage = lazy(() => import('./pages/TransferPage'));
 const ConnectPlatformPage = lazy(() => import('./pages/ConnectPlatformPage'));
@@ -24,6 +25,7 @@ export default function App() {
             <Suspense fallback={<PageLoading />}>
                 <Routes>
                     <Route path="/" element={<LandingPage />} />
+                    <Route path="/create-room" element={<CreateRoomPage />} />
                     <Route path="/room/:code" element={<RoomPage />} />
                     <Route path="/profile" element={<ProfilePage />} />
                     <Route path="/callback" element={<CallbackPage />} />

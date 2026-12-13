@@ -128,6 +128,9 @@ exports.spotifyConnect = async (req, res) => {
       'playlist-modify-private',
       'playlist-modify-public',
     ].join(' '),
+    // Always show Spotify's authorization screen; if another account is already
+    // signed in, the user can switch accounts at Spotify before approving.
+    show_dialog: 'true',
     state: stateFromQuery(req),
   });
   res.redirect(`https://accounts.spotify.com/authorize?${params}`);
@@ -176,7 +179,7 @@ exports.youtubeConnect = async (req, res) => {
       'https://www.googleapis.com/auth/userinfo.profile',
       'https://www.googleapis.com/auth/userinfo.email',
     ],
-    prompt: 'consent',
+    prompt: 'select_account consent',
     state:  stateFromQuery(req),
   });
   res.redirect(url);
