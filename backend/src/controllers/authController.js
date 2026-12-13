@@ -4,7 +4,7 @@ const User = require('../models/User');
 const spotify = require('../services/spotifyService');
 const { makeOAuth2Client } = require('../services/platforms/YouTubePlatform');
 const { signUserToken, verifyUserToken, signState, verifyState } = require('../utils/jwt');
-const { conflict, unauthorized } = require('../utils/httpError');
+const { conflict, unauthorized, forbidden } = require('../utils/httpError');
 
 const FRONTEND_URL = config.frontendUrl;
 
@@ -24,8 +24,27 @@ const avatarFor = (seed) =>
 
 // Send the JWT back in the URL *fragment* (#token=…): fragments are never sent
 // to servers, so the token doesn't end up in access logs or Referer headers.
-const redirectWithToken = (res, userId, platform) =>
-  res.redirect(`${FRONTEND_URL}/callback#token=${signUserToken(userId)}&platform=${platform}`);
+const safeReturnTo = (value) => {
+  const path = String(value || '');
+  return path.startsWith('/') && !path.startsWith('//') ? path : '';
+};
+
+const redirectWithToken = (res, userId, platform, returnTo) => {
+  const params = new URLSearchParams({ token: signUserToken(userId), platform });
+  if (returnTo) params.set('returnTo', returnTo);
+  res.redirect(`${FRONTEND_URL}/callback#${params.toString()}`);
+};
+
+const redirectWithOAuthError = (res, path, error) => {
+  const target = new URL(safeReturnTo(path) || '/profile', FRONTEND_URL);
+  target.searchParams.set('error', error);
+  res.redirect(target.toString());
+};
+
+function returnToFromState(state) {
+  try { return safeReturnTo(verifyState(String(state || '')).returnTo); }
+  catch { return ''; }
+}
 
 /**
  * OAuth "state": a short-lived signed value carrying the logged-in user's id
@@ -33,10 +52,27 @@ const redirectWithToken = (res, userId, platform) =>
  */
 function stateFromQuery(req) {
   let userId;
-  if (req.query.token) {
-    try { userId = verifyUserToken(String(req.query.token)).userId; } catch { /* not logged in */ }
+  try { userId = verifyUserToken(String(req.query.token || '')).userId; } catch { /* rejected below */ }
+  return signState({ userId, mode: 'link', returnTo: safeReturnTo(req.query.returnTo) });
+}
+
+async function requireLinkableUser(req, res) {
+  let userId;
+  try { userId = verifyUserToken(String(req.query.token || '')).userId; } catch { /* not signed in */ }
+  if (!userId) {
+    redirectWithOAuthError(res, req.query.returnTo, 'login_required');
+    return null;
   }
-  return signState({ userId });
+  const user = await User.findById(userId);
+  if (!user) {
+    redirectWithOAuthError(res, req.query.returnTo, 'login_required');
+    return null;
+  }
+  if (user.isGuest) {
+    redirectWithOAuthError(res, req.query.returnTo, 'guest_account');
+    return null;
+  }
+  return user;
 }
 
 // ─── Guest & email/password ───────────────────────────────────────────────────
@@ -77,9 +113,10 @@ exports.getMe = (req, res) => res.json(formatUser(req.user));
 
 // ─── Spotify OAuth ────────────────────────────────────────────────────────────
 
-// GET /auth/spotify?token=<JWT, optional — links Spotify to the current account>
-exports.spotifyConnect = (req, res) => {
-  if (!config.spotify.enabled) return res.redirect(`${FRONTEND_URL}/profile?error=spotify_not_configured`);
+// GET /auth/spotify?token=<JWT> — link Spotify to a registered MusicCollab account
+exports.spotifyConnect = async (req, res) => {
+  if (!config.spotify.enabled) return redirectWithOAuthError(res, req.query.returnTo, 'spotify_not_configured');
+  if (!await requireLinkableUser(req, res)) return;
   const params = new URLSearchParams({
     response_type: 'code',
     client_id:     config.spotify.clientId,
@@ -99,10 +136,16 @@ exports.spotifyConnect = (req, res) => {
 // GET /auth/spotify/callback
 exports.spotifyCallback = async (req, res) => {
   const { code, state, error } = req.query;
-  if (error || !code) return res.redirect(`${FRONTEND_URL}/profile?error=spotify_denied`);
+  if (error || !code) return redirectWithOAuthError(res, returnToFromState(state), 'spotify_denied');
   let stateUserId;
-  try { stateUserId = verifyState(String(state || '')).userId; }
+  let oauthState;
+  try { oauthState = verifyState(String(state || '')); stateUserId = oauthState.userId; }
   catch { return res.redirect(`${FRONTEND_URL}/profile?error=invalid_state`); }
+
+  if (oauthState.mode !== 'link' || !stateUserId) return redirectWithOAuthError(res, oauthState.returnTo, 'login_required');
+  const user = await User.findById(stateUserId);
+  if (!user) return redirectWithOAuthError(res, oauthState.returnTo, 'login_required');
+  if (user.isGuest) return redirectWithOAuthError(res, oauthState.returnTo, 'guest_account');
 
   const td = await spotify.exchangeCode(code);
   const profile = await spotify.getProfile(td.access_token);
@@ -114,42 +157,18 @@ exports.spotifyCallback = async (req, res) => {
     expiresAt:      new Date(Date.now() + td.expires_in * 1000),
   };
   const avatarUrl = profile.images?.[0]?.url;
-  const email = profile.email ? profile.email.toLowerCase() : undefined;
-
-  let user = null;
-  if (stateUserId) {
-    // Linking Spotify to the account that's already logged in
-    user = await User.findByIdAndUpdate(
-      stateUserId,
-      { isGuest: false, ...(avatarUrl && { avatarUrl }), 'connectedPlatforms.spotify': platformData },
-      { returnDocument: 'after' },
-    );
-  }
-  if (!user) {
-    // Logging in with Spotify: find by Spotify id, then by email, else create
-    user = await User.findOne({ 'connectedPlatforms.spotify.platformUserId': profile.id })
-      || (email && await User.findOne({ email }));
-    if (user) {
-      user.connectedPlatforms = { ...user.connectedPlatforms?.toObject?.() ?? user.connectedPlatforms, spotify: platformData };
-      user.isGuest = false;
-      if (avatarUrl) user.avatarUrl = avatarUrl;
-      await user.save();
-    } else {
-      user = await User.create({
-        displayName: profile.display_name || 'Spotify User',
-        avatarUrl: avatarUrl || avatarFor(profile.id), isGuest: false, email,
-        connectedPlatforms: { spotify: platformData },
-      });
-    }
-  }
-  redirectWithToken(res, user._id, 'spotify');
+  user.set('connectedPlatforms.spotify', platformData);
+  if (avatarUrl) user.avatarUrl = avatarUrl;
+  await user.save();
+  redirectWithToken(res, user._id, 'spotify', oauthState.returnTo);
 };
 
 // ─── YouTube OAuth ────────────────────────────────────────────────────────────
 
-// GET /auth/youtube?token=<JWT>
-exports.youtubeConnect = (req, res) => {
-  if (!config.google.enabled) return res.redirect(`${FRONTEND_URL}/profile?error=youtube_not_configured`);
+// GET /auth/youtube?token=<JWT> — link YouTube to a registered MusicCollab account
+exports.youtubeConnect = async (req, res) => {
+  if (!config.google.enabled) return redirectWithOAuthError(res, req.query.returnTo, 'youtube_not_configured');
+  if (!await requireLinkableUser(req, res)) return;
   const url = makeOAuth2Client().generateAuthUrl({
     access_type: 'offline',
     scope: [
@@ -166,10 +185,16 @@ exports.youtubeConnect = (req, res) => {
 // GET /auth/youtube/callback
 exports.youtubeCallback = async (req, res) => {
   const { code, state, error } = req.query;
-  if (error || !code) return res.redirect(`${FRONTEND_URL}/profile?error=youtube_denied`);
+  if (error || !code) return redirectWithOAuthError(res, returnToFromState(state), 'youtube_denied');
   let stateUserId;
-  try { stateUserId = verifyState(String(state || '')).userId; }
+  let oauthState;
+  try { oauthState = verifyState(String(state || '')); stateUserId = oauthState.userId; }
   catch { return res.redirect(`${FRONTEND_URL}/profile?error=invalid_state`); }
+
+  if (oauthState.mode !== 'link' || !stateUserId) return redirectWithOAuthError(res, oauthState.returnTo, 'login_required');
+  const user = await User.findById(stateUserId);
+  if (!user) return redirectWithOAuthError(res, oauthState.returnTo, 'login_required');
+  if (user.isGuest) return redirectWithOAuthError(res, oauthState.returnTo, 'guest_account');
 
   const oauth2Client = makeOAuth2Client();
   const { tokens } = await oauth2Client.getToken(code);
@@ -185,28 +210,17 @@ exports.youtubeCallback = async (req, res) => {
     expiresAt:      tokens.expiry_date ? new Date(tokens.expiry_date) : undefined,
   };
 
-  let user = null;
-  if (stateUserId) {
-    user = await User.findByIdAndUpdate(stateUserId, { 'connectedPlatforms.youtube': platformData }, { returnDocument: 'after' });
-  }
-  if (!user) {
-    user = await User.findOne({ 'connectedPlatforms.youtube.platformUserId': profile.id });
-    if (user) {
-      await User.updateOne({ _id: user._id }, { 'connectedPlatforms.youtube': platformData });
-    } else {
-      user = await User.create({
-        displayName: profile.name || 'YouTube User', avatarUrl: profile.picture || avatarFor(profile.id),
-        isGuest: false, connectedPlatforms: { youtube: platformData },
-      });
-    }
-  }
-  redirectWithToken(res, user._id, 'youtube');
+  user.set('connectedPlatforms.youtube', platformData);
+  if (profile.picture) user.avatarUrl = profile.picture;
+  await user.save();
+  redirectWithToken(res, user._id, 'youtube', oauthState.returnTo);
 };
 
 // ─── Disconnect ───────────────────────────────────────────────────────────────
 
 // DELETE /auth/disconnect/:platform
 exports.disconnectPlatform = async (req, res) => {
+  if (req.user.isGuest) throw forbidden('Guest accounts cannot manage music service links', 'GUEST_ACCOUNT_RESTRICTED');
   const { platform } = req.params;
   if (!['spotify', 'youtube'].includes(platform)) {
     return res.status(400).json({ error: 'Unknown platform', code: 'BAD_REQUEST' });

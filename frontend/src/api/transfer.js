@@ -21,8 +21,9 @@ export const listTransferJobs = () =>
   api.get('/api/transfer/jobs').then(r => r.data);
 
 // Connect a platform (redirect flow — open in same window)
-export const connectPlatform = (platform, token) => {
-  window.location.href = `${import.meta.env.VITE_API_URL || 'http://localhost:3000'}/auth/${platform}?token=${token}`;
+export const connectPlatform = (platform, token, returnTo = '/profile') => {
+  const params = new URLSearchParams({ token, returnTo });
+  window.location.href = `${import.meta.env.VITE_API_URL || 'http://localhost:3000'}/auth/${platform}?${params}`;
 };
 
 // Disconnect a platform

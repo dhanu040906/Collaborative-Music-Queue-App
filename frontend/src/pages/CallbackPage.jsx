@@ -10,7 +10,7 @@ function readParams() {
   const hash = new URLSearchParams(window.location.hash.slice(1));
   const query = new URLSearchParams(window.location.search);
   const get = (k) => hash.get(k) || query.get(k);
-  return { token: get('token'), platform: get('platform'), error: get('error') };
+  return { token: get('token'), platform: get('platform'), error: get('error'), returnTo: get('returnTo') };
 }
 
 export default function CallbackPage() {
@@ -25,15 +25,19 @@ export default function CallbackPage() {
     // Remove the token from the address bar / history right away
     window.history.replaceState(null, '', '/callback');
 
-    if (error) { navigate('/profile?error=' + error, { replace: true }); return; }
+    if (error) {
+      const returnTo = params.returnTo || '/profile';
+      navigate(`${returnTo}${returnTo.includes('?') ? '&' : '?'}error=${encodeURIComponent(error)}`, { replace: true });
+      return;
+    }
     if (!token) { navigate('/', { replace: true }); return; }
 
     localStorage.setItem('mc_token', token);
     api.get('/auth/me')
       .then(r => {
         login(token, r.data);
-        const returnTo = takeReturnTo();
-        navigate(returnTo || (platform ? '/profile' : '/'), { replace: true });
+        const savedReturnTo = takeReturnTo();
+        navigate(params.returnTo || savedReturnTo || (platform ? '/profile' : '/'), { replace: true });
       })
       .catch(() => navigate('/', { replace: true }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

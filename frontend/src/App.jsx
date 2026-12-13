@@ -7,6 +7,7 @@ import CallbackPage from './pages/CallbackPage';
 const RoomPage     = lazy(() => import('./pages/RoomPage'));
 const ProfilePage  = lazy(() => import('./pages/ProfilePage'));
 const TransferPage = lazy(() => import('./pages/TransferPage'));
+const ConnectPlatformPage = lazy(() => import('./pages/ConnectPlatformPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 function PageLoading() {
@@ -27,6 +28,7 @@ export default function App() {
                     <Route path="/profile" element={<ProfilePage />} />
                     <Route path="/callback" element={<CallbackPage />} />
                     <Route path="/transfer" element={<TransferPage />} />
+                    <Route path="/connect/:platform" element={<ConnectPlatformPage />} />
                     <Route path="*" element={<NotFoundPage />} />
                 </Routes>
             </Suspense>

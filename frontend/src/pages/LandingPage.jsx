@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { createRoom, getRoomByCode } from '../api/rooms';
-import { guestLogin, login as emailLogin, register, loginWithSpotify } from '../api/auth';
+import { guestLogin, login as emailLogin, register } from '../api/auth';
 import { getIntegrationStatus } from '../api/spotify';
 import { errorMessage } from '../utils/formatDuration';
 import { takeReturnTo } from '../utils/returnTo';
@@ -30,9 +30,24 @@ export default function LandingPage() {
   const [authMode,  setAuthMode]    = useState('guest'); // 'guest' | 'login' | 'register'
   const [email,     setEmail]       = useState('');
   const [password,  setPassword]    = useState('');
-  const [spotifyEnabled, setSpotifyEnabled] = useState(false);
+  const [integrations, setIntegrations] = useState({ spotify: false, youtube: false });
 
-  useEffect(() => { getIntegrationStatus().then(s => setSpotifyEnabled(s.spotify)).catch(() => {}); }, []);
+  useEffect(() => { getIntegrationStatus().then(setIntegrations).catch(() => {}); }, []);
+  useEffect(() => {
+    const error = new URLSearchParams(window.location.search).get('error');
+    if (!error) return;
+    const messages = {
+      spotify_denied: 'Spotify connection was cancelled.',
+      youtube_denied: 'YouTube connection was cancelled.',
+      spotify_not_configured: 'Spotify is not configured on the server yet.',
+      youtube_not_configured: 'YouTube is not configured on the server yet.',
+    };
+    toast.error(messages[error] || 'Could not connect that music account.');
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+  }, []);
+
+  const connectedPlatforms = user?.connectedPlatforms || {};
+  const canLinkMusicAccounts = isLoggedIn && !user?.isGuest;
 
   const onSignedIn = ({ token, user: u }) => {
     login(token, u);
@@ -158,12 +173,6 @@ export default function LandingPage() {
               </form>
             )}
 
-            {spotifyEnabled && (
-              <button id="btn-spotify-login" className="btn-ghost" onClick={loginWithSpotify}
-                style={{ width: '100%', marginTop: 10, borderColor: 'rgba(29,185,84,0.4)' }}>
-                🎵 Continue with Spotify
-              </button>
-            )}
           </div>
         ) : (
           <div className="glass" style={{ padding: '14px 20px', marginBottom: 24, display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -174,6 +183,54 @@ export default function LandingPage() {
             </div>
           </div>
         )}
+
+        <section className="glass" aria-label="Music accounts and playlist transfer" style={{ padding: 20, marginBottom: 24 }}>
+          <h2 style={{ margin: '0 0 6px', fontSize: '1rem', fontWeight: 700 }}>Connect your music accounts</h2>
+          <p style={{ margin: '0 0 16px', color: 'var(--text-muted)', fontSize: '0.82rem', lineHeight: 1.5 }}>
+            Sign in to MusicCollab, then link Spotify and YouTube Music to move playlists between them. Guest accounts cannot link music services.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+            {[
+              { id: 'spotify', label: 'Spotify', icon: '🎵', color: '#1db954' },
+              { id: 'youtube', label: 'YouTube Music', icon: '▶️', color: '#ff4b4b' },
+            ].map((platform) => {
+              const connected = Boolean(connectedPlatforms[platform.id]);
+              return (
+                <button
+                  key={platform.id}
+                  id={`landing-connect-${platform.id}`}
+                  className="btn-ghost"
+                  onClick={() => navigate(`/connect/${platform.id}`)}
+                  disabled={!canLinkMusicAccounts || !integrations[platform.id]}
+                  title={!canLinkMusicAccounts ? 'Sign in with a registered MusicCollab account; guest accounts cannot link services' : !integrations[platform.id] ? 'This provider is not configured by the server yet' : undefined}
+                  style={{ minWidth: 0, minHeight: 76, padding: '12px 8px', display: 'flex', flexDirection: 'column', gap: 5, borderColor: connected ? `${platform.color}88` : 'var(--border)', opacity: canLinkMusicAccounts && integrations[platform.id] ? 1 : 0.55 }}
+                >
+                  <span style={{ color: platform.color, fontSize: '0.86rem' }}>{platform.icon} {connected ? 'Connected' : 'Connect'} {platform.label}</span>
+                  {connected && <span style={{ color: 'var(--text-muted)', fontSize: '0.68rem', fontWeight: 400 }}>Manage linked account</span>}
+                  {!integrations[platform.id] && <span style={{ color: 'var(--text-faint)', fontSize: '0.66rem', fontWeight: 400 }}>Not configured</span>}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            id="landing-open-transfer"
+            className="btn-primary"
+            onClick={() => navigate('/transfer')}
+            disabled={!canLinkMusicAccounts}
+            style={{ width: '100%', marginTop: 14 }}
+          >
+            🔀 Transfer a playlist
+          </button>
+          <div style={{ color: 'var(--text-faint)', fontSize: '0.72rem', textAlign: 'center', marginTop: 8 }}>
+            {!isLoggedIn
+              ? 'Log in or create a MusicCollab account before linking services.'
+              : user?.isGuest
+                ? 'Music account linking and playlist transfers are disabled for guest accounts.'
+              : connectedPlatforms.spotify && connectedPlatforms.youtube
+                ? 'Both accounts are connected. Choose a playlist and destination.'
+                : 'Connect both accounts to transfer playlists between services.'}
+          </div>
+        </section>
 
         {/* Tab: Join / Create */}
         {isLoggedIn && (

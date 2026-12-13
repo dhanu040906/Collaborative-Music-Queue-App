@@ -443,6 +443,7 @@ async function getAnalytics(roomId, viewerId) {
 }
 
 async function exportToSpotify(roomId, user, name) {
+  if (user.isGuest) throw forbidden('Guest accounts cannot export playlists', 'GUEST_ACCOUNT_RESTRICTED');
   const room = await loadRoom(roomId);
   assertMember(room, user._id);
   const items = await QueueItem.find({ roomId: room._id, status: { $in: ['playing', 'played', 'queued'] } })

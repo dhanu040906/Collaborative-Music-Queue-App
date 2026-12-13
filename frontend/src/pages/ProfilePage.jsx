@@ -71,7 +71,7 @@ export default function ProfilePage() {
     setRefreshTick(t => t + 1);
   };
 
-  const { connect, disconnect, disconnecting } = usePlatformActions(token, refetchUser);
+  const { disconnect, disconnecting } = usePlatformActions(token, refetchUser);
 
   const handleLogout = () => { logout(); navigate('/'); };
 
@@ -105,7 +105,7 @@ export default function ProfilePage() {
           </div>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
             <button className="btn-ghost" onClick={() => navigate('/')}>🏠 Home</button>
-            <button className="btn-ghost" onClick={() => navigate('/transfer')}>🔀 Transfer Playlist</button>
+            <button className="btn-ghost" onClick={() => navigate('/transfer')} disabled={user.isGuest} title={user.isGuest ? 'Guest accounts cannot transfer playlists' : undefined}>🔀 Transfer Playlist</button>
             <button className="btn-primary" onClick={handleLogout} style={{ background: 'var(--danger)' }}>
               🚪 Log Out
             </button>
@@ -115,7 +115,11 @@ export default function ProfilePage() {
         {/* ── Connected Platforms ── */}
         <div className="glass" style={{ padding: 24, marginBottom: 16 }}>
           <h2 style={{ margin: '0 0 16px', fontSize: '1rem', fontWeight: 700 }}>🔗 Connected Accounts</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {user.isGuest ? (
+            <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+              Music account linking is unavailable for guest accounts. Create or sign in to a registered account to connect Spotify or YouTube Music.
+            </div>
+          ) : <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {Object.entries(PLATFORM_META).map(([key, meta]) => {
               const isConnected = !!connected[key];
               const isDisconnecting = disconnecting === key;
@@ -151,7 +155,7 @@ export default function ProfilePage() {
                     <button
                       id={`connect-${key}`}
                       className="btn-primary"
-                      onClick={() => connect(key)}
+                      onClick={() => navigate(`/connect/${key}`)}
                       style={{ padding: '6px 16px', fontSize: '0.78rem', background: meta.color }}
                     >
                       Connect
@@ -160,10 +164,10 @@ export default function ProfilePage() {
                 </div>
               );
             })}
-          </div>
+          </div>}
 
           {/* Transfer CTA if both connected */}
-          {connected.spotify && connected.youtube && (
+          {!user.isGuest && connected.spotify && connected.youtube && (
             <button
               id="go-to-transfer"
               className="btn-primary"

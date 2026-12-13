@@ -230,9 +230,11 @@ export default function RoomPage() {
           )}
 
           <div className="glass room-actions" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <button id="btn-export" className="btn-ghost" onClick={() => exportMutation.mutate()} disabled={exportMutation.isPending}>
-              {exportMutation.isPending ? <><span className="spin">⟳</span> Exporting…</> : '💾 Export to Spotify'}
-            </button>
+            {!user?.isGuest && (
+              <button id="btn-export" className="btn-ghost" onClick={() => exportMutation.mutate()} disabled={exportMutation.isPending}>
+                {exportMutation.isPending ? <><span className="spin">⟳</span> Exporting…</> : '💾 Export to Spotify'}
+              </button>
+            )}
             <button id="btn-toggle-stats" className="btn-ghost" onClick={() => setShowStats((s) => !s)}>
               📊 {showStats ? 'Hide' : 'Show'} room stats
             </button>

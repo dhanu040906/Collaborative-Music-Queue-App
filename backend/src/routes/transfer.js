@@ -3,6 +3,7 @@ const { z } = require('zod');
 const requireAuth = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const c = require('../controllers/transferController');
+const { HttpError } = require('../utils/httpError');
 
 const transferSchema = z.object({
   sourcePlatform:   z.enum(['spotify', 'youtube']),
@@ -13,6 +14,10 @@ const transferSchema = z.object({
 
 // All transfer routes require authentication
 router.use(requireAuth);
+router.use((req, res, next) => {
+  if (req.user.isGuest) return next(new HttpError(403, 'Guest accounts cannot link music services or transfer playlists', 'GUEST_ACCOUNT_RESTRICTED'));
+  next();
+});
 
 router.get('/playlists',            c.listPlaylists);   // ?platform=spotify|youtube
 router.get('/playlists/:id/tracks', c.previewTracks);   // ?platform=spotify|youtube

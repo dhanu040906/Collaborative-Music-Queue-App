@@ -137,14 +137,17 @@ export default function TransferPage() {
   const connected = user?.connectedPlatforms || {};
 
   // Redirect guest users
-  if (!user) {
+  if (!user || user.isGuest) {
     return (
       <div style={{ minHeight: '100vh' }}>
         <Navbar />
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center',
           justifyContent: 'center', minHeight: 'calc(100vh - 60px)', gap: 16 }}>
           <div style={{ fontSize: 48 }}>🔒</div>
-          <h2 style={{ margin: 0 }}>Login required</h2>
+          <h2 style={{ margin: 0 }}>{user?.isGuest ? 'Guest accounts cannot transfer playlists' : 'Login required'}</h2>
+          <p style={{ color: 'var(--text-muted)', textAlign: 'center', maxWidth: 420, margin: 0 }}>
+            {user?.isGuest ? 'Log out, then create or sign in to a registered MusicCollab account before linking music services.' : 'Sign in to a registered MusicCollab account to transfer playlists.'}
+          </p>
           <button className="btn-primary" onClick={() => navigate('/')}>Go to Home</button>
         </div>
       </div>
@@ -155,12 +158,13 @@ export default function TransferPage() {
     <div style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid var(--danger)',
       borderRadius: 12, padding: '12px 16px', fontSize: '0.85rem', color: '#fca5a5' }}>
       ⚠️ {PLATFORM_META[platform]?.label} is not connected.{' '}
-      <span
-        style={{ textDecoration: 'underline', cursor: 'pointer', color: 'var(--accent)' }}
-        onClick={() => navigate('/profile')}
+      <button
+        type="button"
+        style={{ border: 0, padding: 0, background: 'transparent', textDecoration: 'underline', cursor: 'pointer', color: 'var(--accent)', font: 'inherit' }}
+        onClick={() => navigate(`/connect/${platform}`)}
       >
-        Connect it on your Profile →
-      </span>
+        Connect {PLATFORM_META[platform]?.label} now →
+      </button>
     </div>
   );
 

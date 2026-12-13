@@ -43,7 +43,7 @@ export default function Navbar({ room }) {
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
         {user && (
           <>
-            <Link
+            {!user.isGuest && <Link
               to="/transfer"
               id="nav-transfer-link"
               style={{
@@ -61,7 +61,7 @@ export default function Navbar({ room }) {
               }}
             >
               🔀 <span className="nav-hide-sm">Transfer</span>
-            </Link>
+            </Link>}
             <Link to="/profile" style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none', color: 'var(--text-primary)' }}>
               <img src={user.avatarUrl} alt={user.displayName} style={{ width: 30, height: 30, borderRadius: '50%', border: '2px solid var(--accent)' }} onError={e => e.target.style.display='none'} />
               <span className="nav-hide-sm" style={{ fontSize: '0.85rem', fontWeight: 500 }}>{user.displayName}</span>
